@@ -14,12 +14,17 @@ import { CATEGORIES } from "@/data/campaigns";
 import { CURRENCIES } from "@/data/countries";
 import { Check, ChevronLeft, ChevronRight, Info } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { createCampaign } from "@/app/actions/campaigns";
 
 const STEPS = ["Eligibility", "Basics", "Story & media", "Goal", "Payment", "Beneficiary", "Review"];
 
 export function CampaignWizard() {
   const [step, setStep] = useState(0);
   const [submitted, setSubmitted] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [mediaFiles, setMediaFiles] = useState<File[]>([]);
+  const [qrFile, setQrFile] = useState<File | null>(null);
   const [country, setCountry] = useState("");
   const [mediaNames, setMediaNames] = useState<string[]>([]);
   const [form, setForm] = useState({
@@ -55,7 +60,7 @@ export function CampaignWizard() {
             Your campaign is <strong>not published</strong>. Admin approval and identity verification are
             required before public listing. Payment details will be shown to donors only after approval.
           </p>
-          <p className="mt-2 text-sm text-muted-foreground">Demo only — nothing was saved to a database.</p>
+          <p className="mt-2 text-sm text-muted-foreground">Your submission is stored with status pending_review until an admin publishes it.</p>
           <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:justify-center">
             <Link href="/account">
               <Button variant="outline">Go to account</Button>
@@ -154,9 +159,11 @@ export function CampaignWizard() {
                     accept="image/*,video/*"
                     multiple
                     className="block w-full text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-primary-light file:px-3 file:py-2 file:text-sm file:font-medium file:text-primary"
-                    onChange={(e) =>
-                      setMediaNames(Array.from(e.target.files ?? []).map((f) => f.name))
-                    }
+                    onChange={(e) => {
+                      const files = Array.from(e.target.files ?? []);
+                      setMediaFiles(files);
+                      setMediaNames(files.map((f) => f.name));
+                    }}
                   />
                   {mediaNames.length > 0 ? (
                     <ul className="text-xs text-muted-foreground">
@@ -235,7 +242,12 @@ export function CampaignWizard() {
                 />
                 <div className="space-y-1.5">
                   <label className="block text-sm font-medium">QR code (optional)</label>
-                  <input type="file" accept="image/*" className="block w-full text-sm" />
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="block w-full text-sm"
+                    onChange={(e) => setQrFile(e.target.files?.[0] ?? null)}
+                  />
                 </div>
                 <div className="rounded-xl border border-border bg-background p-4 text-sm">
                   <p className="font-medium">Donor preview</p>
@@ -300,6 +312,9 @@ export function CampaignWizard() {
               </div>
             )}
 
+            {submitError && (
+              <p className="text-sm text-error" role="alert">{submitError}</p>
+            )}
             <div className="flex justify-between gap-3 border-t border-border pt-5">
               <Button type="button" variant="outline" onClick={() => setStep((s) => Math.max(0, s - 1))} disabled={step === 0}>
                 <ChevronLeft className="h-4 w-4" />
@@ -311,7 +326,40 @@ export function CampaignWizard() {
                   <ChevronRight className="h-4 w-4" />
                 </Button>
               ) : (
-                <Button type="button" onClick={() => setSubmitted(true)}>
+                <Button
+                  type="button"
+                  loading={submitting}
+                  onClick={async () => {
+                    setSubmitError(null);
+                    setSubmitting(true);
+                    const fd = new FormData();
+                    fd.set("title", form.title);
+                    fd.set("category", form.category);
+                    fd.set("shortDescription", form.shortDescription);
+                    fd.set("story", form.story);
+                    fd.set("goal", form.goal);
+                    fd.set("currency", form.currency);
+                    fd.set("country", country);
+                    fd.set("location", form.location);
+                    fd.set("beneficiaryName", form.beneficiaryName);
+                    fd.set("organizerName", form.organizerName);
+                    fd.set("providerName", form.providerName);
+                    fd.set("method", form.method);
+                    fd.set("recipientDisplayName", form.recipientDisplayName);
+                    fd.set("paymentLink", form.paymentLink);
+                    fd.set("instructions", form.instructions);
+                    fd.set("submitForReview", "true");
+                    mediaFiles.forEach((f) => fd.append("media", f));
+                    if (qrFile) fd.set("qr", qrFile);
+                    const res = await createCampaign(fd);
+                    setSubmitting(false);
+                    if (res.error) {
+                      setSubmitError(res.error);
+                      return;
+                    }
+                    setSubmitted(true);
+                  }}
+                >
                   Submit for review
                 </Button>
               )}

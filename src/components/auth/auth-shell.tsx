@@ -30,7 +30,7 @@ export function AuthShell({
         </div>
         {footer && <div className="mt-6 text-center text-sm text-muted-foreground">{footer}</div>}
         <p className="mt-4 text-center text-xs text-muted-foreground">
-          Authentication is simulated in this phase — no accounts are created on a server.
+          Secured with Supabase Auth. Use a verified email to sign in.
         </p>
       </div>
     </div>

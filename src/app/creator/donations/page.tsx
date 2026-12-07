@@ -1,26 +1,74 @@
 import type { Metadata } from "next";
 import { Container, Section } from "@/components/ui/container";
 import { Badge } from "@/components/ui/badge";
+import { createClient } from "@/lib/supabase/server";
+import { hasSupabaseEnv } from "@/lib/supabase/env";
 import { CreatorDonationReview } from "./creator-review";
-import { DEMO_DONATION_SUBMISSIONS } from "@/data/campaigns";
+import type { DonationSubmission } from "@/types";
+import type { CurrencyCode } from "@/types";
 
 export const metadata: Metadata = { title: "Review donations" };
+export const dynamic = "force-dynamic";
 
-export default function CreatorDonationsPage() {
+export default async function CreatorDonationsPage() {
+  let items: DonationSubmission[] = [];
+
+  if (hasSupabaseEnv()) {
+    try {
+      const supabase = await createClient();
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      if (user) {
+        const { data: myCampaigns } = await supabase
+          .from("campaigns")
+          .select("id, slug, title")
+          .eq("organizer_id", user.id);
+        const ids = (myCampaigns ?? []).map((c) => c.id);
+        if (ids.length) {
+          const { data: donations } = await supabase
+            .from("donations")
+            .select("*")
+            .in("campaign_id", ids)
+            .eq("status", "pending")
+            .order("created_at", { ascending: false });
+          const titleById = new Map((myCampaigns ?? []).map((c) => [c.id, c]));
+          items = (donations ?? []).map((d) => ({
+            id: d.id,
+            campaignId: d.campaign_id,
+            campaignSlug: titleById.get(d.campaign_id)?.slug ?? "",
+            campaignTitle: titleById.get(d.campaign_id)?.title ?? "",
+            donorName: d.donor_name,
+            donorEmail: d.donor_email,
+            amount: Number(d.amount),
+            currency: d.currency as CurrencyCode,
+            transactionId: d.transaction_reference,
+            paymentDate: d.payment_date,
+            message: d.message ?? undefined,
+            receiptFileName: d.receipt_path ?? undefined,
+            status: d.status,
+            submittedAt: d.created_at,
+            reviewNote: d.review_note ?? undefined,
+          }));
+        }
+      }
+    } catch (e) {
+      console.error(e);
+    }
+  }
+
   return (
     <Section>
       <Container>
         <div className="flex flex-wrap items-center gap-3">
           <h1 className="font-display text-3xl font-bold">Donation submissions</h1>
-          <Badge variant="info">Creator demo</Badge>
+          <Badge variant="info">Your campaigns</Badge>
         </div>
         <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
-          Review proofs for your campaigns. Approving is simulated in the browser. Production requires
-          server-side authorization so creators only see their own campaigns and cannot self-approve
-          as donors.
+          Verify only after checking the external payment. RLS restricts you to campaigns you own.
         </p>
         <div className="mt-8">
-          <CreatorDonationReview initial={DEMO_DONATION_SUBMISSIONS.filter((d) => d.status === "pending")} />
+          <CreatorDonationReview initial={items} />
         </div>
       </Container>
     </Section>

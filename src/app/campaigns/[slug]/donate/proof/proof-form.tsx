@@ -9,6 +9,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { formatMoney } from "@/lib/utils";
+import { submitDonationProof } from "@/app/actions/donations";
 
 export function ProofForm({
   campaign,
@@ -19,15 +20,24 @@ export function ProofForm({
 }) {
   const [submitted, setSubmitted] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [fileName, setFileName] = useState("");
 
-  function handleSubmit(e: React.FormEvent) {
+  async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setLoading(true);
-    setTimeout(() => {
-      setLoading(false);
-      setSubmitted(true);
-    }, 700);
+    setError(null);
+    const fd = new FormData(e.currentTarget);
+    fd.set("campaignId", campaign.id);
+    fd.set("campaignSlug", campaign.slug);
+    fd.set("currency", campaign.currency);
+    const result = await submitDonationProof(fd);
+    setLoading(false);
+    if (result.error) {
+      setError(result.error);
+      return;
+    }
+    setSubmitted(true);
   }
 
   if (submitted) {
@@ -38,9 +48,6 @@ export function ProofForm({
           <p className="mt-3 text-muted-foreground">
             This is <strong>not</strong> a successful donation confirmation. A campaign creator or
             authorized reviewer must verify your payment before it counts toward the raised amount.
-          </p>
-          <p className="mt-2 text-sm text-muted-foreground">
-            Frontend demo only — nothing was stored on a server.
           </p>
           <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:justify-center">
             <Link href="/account/donations">
@@ -65,6 +72,11 @@ export function ProofForm({
         <Card className="mt-6">
           <CardContent className="p-6">
             <form className="space-y-4" onSubmit={handleSubmit}>
+              {error && (
+                <p className="rounded-lg bg-error-light px-3 py-2 text-sm text-error" role="alert">
+                  {error}
+                </p>
+              )}
               <Input label="Your name" name="name" required autoComplete="name" />
               <Input label="Email" name="email" type="email" required autoComplete="email" />
               <Input label="Transaction / reference ID" name="txid" required />
@@ -82,12 +94,13 @@ export function ProofForm({
                 <label className="block text-sm font-medium">Receipt / screenshot</label>
                 <input
                   type="file"
+                  name="receipt"
                   accept="image/*,.pdf"
                   className="block w-full text-sm text-muted-foreground file:mr-3 file:rounded-lg file:border-0 file:bg-primary-light file:px-3 file:py-2 file:text-sm file:font-medium file:text-primary"
                   onChange={(e) => setFileName(e.target.files?.[0]?.name ?? "")}
                 />
                 {fileName && <p className="text-xs text-muted-foreground">Selected: {fileName}</p>}
-                <p className="text-xs text-muted-foreground">Images or PDF, demo only — not uploaded.</p>
+                <p className="text-xs text-muted-foreground">Images or PDF · max 8MB · private storage</p>
               </div>
               <Textarea label="Message to organizer (optional)" name="message" />
               <Button type="submit" className="w-full" loading={loading}>

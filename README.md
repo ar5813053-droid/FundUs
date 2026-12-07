@@ -1,28 +1,33 @@
 # FundUs
 
-Global crowdfunding platform with **0% platform commission**.
-
-Campaigns require manual approval before public listing. Organizers supply payment links/instructions. Donors pay externally and submit proof; **only verified donations** increase raised totals. FundUs does not process or hold funds.
+Global crowdfunding with **0% platform commission**. Organizers supply payment instructions; donors submit proof; **only verified donations** increase raised totals.
 
 ## Stack
 
-Next.js 15 (App Router), TypeScript, Tailwind CSS, Lucide, React Hook Form, Zod.
+- Next.js 15 (App Router) + TypeScript + Tailwind
+- Supabase Auth, Postgres (RLS), Storage (`campaign-media`, `donation-receipts`)
 
 ## Setup
 
 ```bash
-npm ci
 cp .env.example .env.local
+# Set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY (publishable/anon only)
+npm ci
 npm run dev
 ```
 
+Configure Supabase Auth redirect URLs to include:
+
+- `http://localhost:3000/auth/callback`
+- Production: `https://<your-domain>/auth/callback`
+
 Contact: **fundus@outlook.in**
 
-## Notes
+## Security
 
-- Frontend includes donation flow UI, media carousel, multi-currency display, and verification dashboards as **demos** (not persisted backends).
-- Operations UI is not linked from public navigation; URL secrecy is not authentication.
-- Never commit secrets.
+- Never commit service-role keys or `.env.local`
+- Admin routes under `/ops-console` require `profiles.role = admin` (middleware + RLS)
+- Receipts use private storage bucket
 
 ## License
 

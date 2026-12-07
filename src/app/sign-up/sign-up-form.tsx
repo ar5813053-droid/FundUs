@@ -5,36 +5,41 @@ import { useRouter } from "next/navigation";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { CountrySelect } from "@/components/ui/country-select";
+import { signUp } from "@/app/actions/auth";
 
 export function SignUpForm() {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
   const [country, setCountry] = useState("");
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [error, setError] = useState<string | null>(null);
 
-  function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+  async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const fd = new FormData(e.currentTarget);
-    const nextErrors: Record<string, string> = {};
-    if (!fd.get("name")) nextErrors.name = "Name is required";
-    if (!fd.get("email")) nextErrors.email = "Email is required";
-    if (!country) nextErrors.country = "Country is required";
-    if (!fd.get("password") || String(fd.get("password")).length < 8) {
-      nextErrors.password = "Password must be at least 8 characters";
+    setError(null);
+    if (!country) {
+      setError("Country is required.");
+      return;
     }
-    setErrors(nextErrors);
-    if (Object.keys(nextErrors).length) return;
-
+    const fd = new FormData(e.currentTarget);
+    fd.set("country", country);
     setLoading(true);
-    setTimeout(() => {
-      setLoading(false);
-      router.push("/verify-email");
-    }, 600);
+    const result = await signUp(fd);
+    setLoading(false);
+    if (result.error) {
+      setError(result.error);
+      return;
+    }
+    router.push("/verify-email");
   }
 
   return (
     <form className="space-y-4" onSubmit={handleSubmit}>
-      <Input label="Full name" name="name" required placeholder="Your name" autoComplete="name" error={errors.name} />
+      {error && (
+        <p className="rounded-lg bg-error-light px-3 py-2 text-sm text-error" role="alert">
+          {error}
+        </p>
+      )}
+      <Input label="Full name" name="name" required placeholder="Your name" autoComplete="name" />
       <Input
         label="Email"
         name="email"
@@ -42,11 +47,10 @@ export function SignUpForm() {
         required
         placeholder="you@example.com"
         autoComplete="email"
-        error={errors.email}
       />
-      <CountrySelect value={country} onChange={setCountry} required error={errors.country} />
-      <Input label="State / Province / Region" name="region" placeholder="Optional at sign-up" autoComplete="address-level1" />
-      <Input label="City" name="city" placeholder="Optional at sign-up" autoComplete="address-level2" />
+      <CountrySelect value={country} onChange={setCountry} required />
+      <Input label="State / Province / Region" name="region" autoComplete="address-level1" />
+      <Input label="City" name="city" autoComplete="address-level2" />
       <Input
         label="Password"
         name="password"
@@ -55,11 +59,10 @@ export function SignUpForm() {
         placeholder="At least 8 characters"
         autoComplete="new-password"
         minLength={8}
-        error={errors.password}
       />
       <p className="text-xs text-muted-foreground">
-        Street address can be completed later in account settings. Private addresses are never shown on
-        public campaign pages.
+        Check your email to verify your account. Street address can be added later in settings and is
+        never shown on public campaign pages.
       </p>
       <Button type="submit" className="w-full" loading={loading}>
         Create account

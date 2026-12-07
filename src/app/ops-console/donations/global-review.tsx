@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { formatMoney } from "@/lib/utils";
+import { verifyDonationAction } from "@/app/actions/donations";
 
 const statusVariant: Record<DonationStatus, "warning" | "success" | "error"> = {
   pending: "warning",
@@ -32,7 +33,16 @@ export function GlobalDonationReview({ initial }: { initial: DonationSubmission[
     });
   }, [items, q, status]);
 
-  function setItemStatus(id: string, next: DonationStatus) {
+  async function setItemStatus(id: string, next: DonationStatus) {
+    if (next !== "verified" && next !== "rejected") return;
+    const fd = new FormData();
+    fd.set("donationId", id);
+    fd.set("status", next);
+    const res = await verifyDonationAction(fd);
+    if (res.error) {
+      alert(res.error);
+      return;
+    }
     setItems((list) => list.map((d) => (d.id === id ? { ...d, status: next } : d)));
   }
 

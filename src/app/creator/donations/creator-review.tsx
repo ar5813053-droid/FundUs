@@ -8,21 +8,37 @@ import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/empty-state";
 import { formatMoney } from "@/lib/utils";
+import { verifyDonationAction } from "@/app/actions/donations";
 
 export function CreatorDonationReview({ initial }: { initial: DonationSubmission[] }) {
   const [items, setItems] = useState(initial);
   const [note, setNote] = useState<Record<string, string>>({});
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
 
-  function decide(id: string, status: "verified" | "rejected") {
+  async function decide(id: string, status: "verified" | "rejected") {
+    setBusy(id);
+    setError(null);
+    const fd = new FormData();
+    fd.set("donationId", id);
+    fd.set("status", status);
+    if (note[id]) fd.set("note", note[id]);
+    const res = await verifyDonationAction(fd);
+    setBusy(null);
+    if (res.error) {
+      setError(res.error);
+      return;
+    }
     setItems((list) => list.filter((d) => d.id !== id));
   }
 
   if (items.length === 0) {
-    return <EmptyState title="No pending submissions" description="Demo queue is empty for this session." />;
+    return <EmptyState title="No pending submissions" description="New proofs for your campaigns will appear here." />;
   }
 
   return (
     <div className="space-y-4">
+      {error && <p className="text-sm text-error">{error}</p>}
       {items.map((d) => (
         <Card key={d.id}>
           <CardContent className="space-y-3 p-5">
@@ -34,9 +50,6 @@ export function CreatorDonationReview({ initial }: { initial: DonationSubmission
                   {formatMoney(d.amount, d.currency)} · TX {d.transactionId} · {d.paymentDate}
                 </p>
                 <p className="text-xs text-muted-foreground">{d.campaignTitle}</p>
-                {d.receiptFileName && (
-                  <p className="text-xs text-muted-foreground">Receipt: {d.receiptFileName}</p>
-                )}
               </div>
               <Badge variant="warning">{d.status}</Badge>
             </div>
@@ -46,15 +59,17 @@ export function CreatorDonationReview({ initial }: { initial: DonationSubmission
               onChange={(e) => setNote((n) => ({ ...n, [d.id]: e.target.value }))}
               placeholder="Optional verification note"
             />
-            <p className="text-[11px] text-muted-foreground">
-              Future AI may suggest OCR matches; human approval remains required. Simulated only.
-            </p>
             <div className="flex gap-2">
-              <Button type="button" variant="success" onClick={() => decide(d.id, "verified")}>
-                Verify (demo)
+              <Button
+                type="button"
+                variant="success"
+                loading={busy === d.id}
+                onClick={() => decide(d.id, "verified")}
+              >
+                Verify
               </Button>
               <Button type="button" variant="outline" onClick={() => decide(d.id, "rejected")}>
-                Reject (demo)
+                Reject
               </Button>
             </div>
           </CardContent>

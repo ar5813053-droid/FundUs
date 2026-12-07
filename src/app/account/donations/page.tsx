@@ -1,13 +1,16 @@
-"use client";
-
-import { useState } from "react";
+import type { Metadata } from "next";
+import Link from "next/link";
 import { Container, Section } from "@/components/ui/container";
-import { DEMO_DONATION_SUBMISSIONS } from "@/data/campaigns";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
-import { formatMoney } from "@/lib/utils";
-import Link from "next/link";
 import { Button } from "@/components/ui/button";
+import { formatMoney } from "@/lib/utils";
+import { createClient } from "@/lib/supabase/server";
+import { hasSupabaseEnv } from "@/lib/supabase/env";
+import type { CurrencyCode } from "@/types";
+
+export const metadata: Metadata = { title: "Donation history" };
+export const dynamic = "force-dynamic";
 
 const variant = {
   pending: "warning" as const,
@@ -15,30 +18,69 @@ const variant = {
   rejected: "error" as const,
 };
 
-export default function DonationsPage() {
-  const [items] = useState(DEMO_DONATION_SUBMISSIONS);
+export default async function DonationsPage() {
+  const items: {
+    id: string;
+    title: string;
+    amount: number;
+    currency: CurrencyCode;
+    tx: string;
+    status: "pending" | "verified" | "rejected";
+  }[] = [];
+
+  if (hasSupabaseEnv()) {
+    try {
+      const supabase = await createClient();
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      if (user) {
+        const { data } = await supabase
+          .from("donations")
+          .select("id, amount, currency, transaction_reference, status, campaign_id, campaigns(title)")
+          .eq("donor_id", user.id)
+          .order("created_at", { ascending: false });
+        for (const d of data ?? []) {
+          const camp = d.campaigns as unknown as { title: string } | null;
+          items.push({
+            id: d.id,
+            title: camp?.title ?? "Campaign",
+            amount: Number(d.amount),
+            currency: d.currency as CurrencyCode,
+            tx: d.transaction_reference,
+            status: d.status,
+          });
+        }
+      }
+    } catch (e) {
+      console.error(e);
+    }
+  }
 
   return (
     <Section>
       <Container className="max-w-2xl">
         <h1 className="font-display text-2xl font-bold">My donation submissions</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Status reflects verification of payment proof. Pending does not increase campaign raised totals.
+          Pending proofs do not increase campaign raised totals until verified.
         </p>
         <div className="mt-8 space-y-3">
           {items.map((d) => (
             <Card key={d.id}>
               <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
                 <div>
-                  <p className="font-medium">{d.campaignTitle}</p>
+                  <p className="font-medium">{d.title}</p>
                   <p className="text-sm text-muted-foreground">
-                    {formatMoney(d.amount, d.currency)} · {d.transactionId}
+                    {formatMoney(d.amount, d.currency)} · {d.tx}
                   </p>
                 </div>
                 <Badge variant={variant[d.status]}>{d.status}</Badge>
               </CardContent>
             </Card>
           ))}
+          {items.length === 0 && (
+            <p className="text-sm text-muted-foreground">No submissions yet.</p>
+          )}
         </div>
         <div className="mt-6">
           <Link href="/explore">

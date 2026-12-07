@@ -12,10 +12,36 @@ import { Button } from "@/components/ui/button";
 import { Container, Section } from "@/components/ui/container";
 import { CampaignCard } from "@/components/campaign/campaign-card";
 import { Card, CardContent } from "@/components/ui/card";
-import { getApprovedCampaigns, CATEGORIES } from "@/data/campaigns";
+import { CATEGORIES } from "@/data/campaigns";
+import { listPublishedCampaigns } from "@/lib/data/campaigns";
+import type { Campaign } from "@/types";
 
-export default function HomePage() {
-  const featured = getApprovedCampaigns().slice(0, 3);
+export const dynamic = "force-dynamic";
+
+export default async function HomePage() {
+  const list = await listPublishedCampaigns();
+  const featured: Campaign[] = list.slice(0, 3).map((c) => ({
+    id: c.id,
+    slug: c.slug,
+    title: c.title,
+    shortDescription: c.shortDescription,
+    story: c.story,
+    category: c.category as Campaign["category"],
+    goal: c.goal,
+    raised: c.raised,
+    currency: c.currency,
+    countryCode: c.countryCode,
+    media: c.media,
+    imageUrl: c.imageUrl,
+    beneficiaryName: c.beneficiaryName,
+    organizerName: c.organizerName,
+    location: c.location,
+    status: "approved",
+    verified: c.verified,
+    createdAt: c.createdAt,
+    payment: c.payment,
+    verifiedDonationCount: c.verifiedDonationCount,
+  }));
 
   return (
     <>

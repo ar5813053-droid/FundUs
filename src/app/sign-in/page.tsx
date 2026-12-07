@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Suspense } from "react";
 import { AuthShell } from "@/components/auth/auth-shell";
 import { SignInForm } from "./sign-in-form";
 
@@ -19,7 +20,9 @@ export default function SignInPage() {
         </>
       }
     >
-      <SignInForm />
+      <Suspense fallback={<p className="text-sm text-muted-foreground">Loading…</p>}>
+        <SignInForm />
+      </Suspense>
     </AuthShell>
   );
 }
