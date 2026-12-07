@@ -18,23 +18,23 @@ export default async function OpsDonationsPage() {
         .select("*, campaigns(title, slug)")
         .order("created_at", { ascending: false })
         .limit(100);
-      initial = (data ?? []).map((d) => {
+      initial = ((data ?? []) as Array<Record<string, unknown>>).map((d) => {
         const camp = d.campaigns as unknown as { title: string; slug: string } | null;
         return {
-          id: d.id,
-          campaignId: d.campaign_id,
+          id: String(d.id),
+          campaignId: String(d.campaign_id),
           campaignSlug: camp?.slug ?? "",
           campaignTitle: camp?.title ?? "",
-          donorName: d.donor_name,
-          donorEmail: d.donor_email,
+          donorName: String(d.donor_name),
+          donorEmail: String(d.donor_email),
           amount: Number(d.amount),
           currency: d.currency as CurrencyCode,
-          transactionId: d.transaction_reference,
-          paymentDate: d.payment_date,
-          status: d.status,
-          submittedAt: d.created_at,
-          receiptFileName: d.receipt_path ?? undefined,
-          reviewNote: d.review_note ?? undefined,
+          transactionId: String(d.transaction_reference),
+          paymentDate: String(d.payment_date),
+          status: d.status as DonationSubmission["status"],
+          submittedAt: String(d.created_at),
+          receiptFileName: (d.receipt_path as string | null) ?? undefined,
+          reviewNote: (d.review_note as string | null) ?? undefined,
         };
       });
     } catch (e) {

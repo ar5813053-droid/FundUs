@@ -58,3 +58,8 @@ export function percentRaised(raised: number, goal: number): number {
   if (goal <= 0) return 0;
   return Math.min(100, Math.round((raised / goal) * 1000) / 10);
 }
+
+/** @deprecated Use formatMoney(amount, currency) */
+export function formatINR(amount: number): string {
+  return formatMoney(amount, "INR");
+}

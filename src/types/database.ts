@@ -1,3 +1,4 @@
+/** Hand-maintained until `supabase gen types` is run against fundus-production. */
 export type AccountRole = "donor" | "creator" | "admin";
 export type DbCampaignStatus =
   | "draft"

@@ -4,8 +4,14 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { revalidatePath } from "next/cache";
 
-export type AuthResult = { error?: string; success?: boolean };
+export type AuthResult = { error?: string; success?: boolean; message?: string };
 
+/**
+ * Profile rows are created by the database trigger on auth.users insert,
+ * using signup user_metadata (full_name, country_code, region, city).
+ * We do NOT update profiles immediately after signUp — email confirmation
+ * often means there is no session yet, so RLS would block the update.
+ */
 export async function signUp(formData: FormData): Promise<AuthResult> {
   const email = String(formData.get("email") ?? "").trim();
   const password = String(formData.get("password") ?? "");
@@ -14,17 +20,17 @@ export async function signUp(formData: FormData): Promise<AuthResult> {
   const region = String(formData.get("region") ?? "").trim() || null;
   const city = String(formData.get("city") ?? "").trim() || null;
 
-  if (!email || !password || password.length < 8) {
-    return { error: "Valid email and password (min 8 characters) are required." };
+  if (!email || !email.includes("@")) return { error: "A valid email is required." };
+  if (!password || password.length < 8) {
+    return { error: "Password must be at least 8 characters." };
   }
-  if (!fullName || !countryCode) {
-    return { error: "Full name and country are required." };
-  }
+  if (!fullName) return { error: "Full name is required." };
+  if (!countryCode) return { error: "Country is required." };
 
   const supabase = await createClient();
   const origin = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
 
-  const { data, error } = await supabase.auth.signUp({
+  const { error } = await supabase.auth.signUp({
     email,
     password,
     options: {
@@ -34,27 +40,22 @@ export async function signUp(formData: FormData): Promise<AuthResult> {
         country_code: countryCode,
         region,
         city,
+        // role must never be set from client metadata for privilege escalation;
+        // trigger/defaults assign donor (or creator as product requires).
       },
     },
   });
 
-  if (error) return { error: error.message };
-
-  // Profile is expected to be created by DB trigger; best-effort patch of fields
-  if (data.user) {
-    await supabase
-      .from("profiles")
-      .update({
-        full_name: fullName,
-        email,
-        country_code: countryCode,
-        region,
-        city,
-      })
-      .eq("id", data.user.id);
+  if (error) {
+    // Generic message — avoid leaking whether email exists when possible
+    return { error: error.message || "Could not create account." };
   }
 
-  return { success: true };
+  return {
+    success: true,
+    message:
+      "Check your email to verify your account before signing in. Your profile is created automatically after signup.",
+  };
 }
 
 export async function signIn(formData: FormData): Promise<AuthResult> {
@@ -65,7 +66,7 @@ export async function signIn(formData: FormData): Promise<AuthResult> {
 
   const supabase = await createClient();
   const { error } = await supabase.auth.signInWithPassword({ email, password });
-  if (error) return { error: error.message };
+  if (error) return { error: "Invalid email or password." };
 
   revalidatePath("/", "layout");
   return { success: true };
@@ -87,8 +88,11 @@ export async function requestPasswordReset(formData: FormData): Promise<AuthResu
   const { error } = await supabase.auth.resetPasswordForEmail(email, {
     redirectTo: `${origin}/auth/callback?next=/reset-password`,
   });
-  if (error) return { error: error.message };
-  return { success: true };
+  if (error) return { error: "Could not send reset email. Try again later." };
+  return {
+    success: true,
+    message: "If that email exists, a reset link has been sent.",
+  };
 }
 
 export async function updatePassword(formData: FormData): Promise<AuthResult> {
@@ -98,11 +102,17 @@ export async function updatePassword(formData: FormData): Promise<AuthResult> {
   if (password !== confirm) return { error: "Passwords do not match." };
 
   const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { error: "You must be signed in (use the link from your email)." };
+
   const { error } = await supabase.auth.updateUser({ password });
-  if (error) return { error: error.message };
+  if (error) return { error: "Could not update password." };
   return { success: true };
 }
 
+/** Authenticated profile field updates only — never accepts role */
 export async function updateProfile(formData: FormData): Promise<AuthResult> {
   const supabase = await createClient();
   const {
@@ -110,20 +120,28 @@ export async function updateProfile(formData: FormData): Promise<AuthResult> {
   } = await supabase.auth.getUser();
   if (!user) return { error: "You must be signed in." };
 
+  const fullName = String(formData.get("name") ?? "").trim() || null;
+  const countryCode = String(formData.get("country") ?? "").trim() || null;
+  const region = String(formData.get("region") ?? "").trim() || null;
+  const city = String(formData.get("city") ?? "").trim() || null;
+  const street = String(formData.get("street") ?? "").trim() || null;
+  const postal = String(formData.get("postal") ?? "").trim() || null;
+
+  // Explicit allow-list — role is never included
   const { error } = await supabase
     .from("profiles")
     .update({
-      full_name: String(formData.get("name") ?? "").trim() || null,
-      country_code: String(formData.get("country") ?? "").trim() || null,
-      region: String(formData.get("region") ?? "").trim() || null,
-      city: String(formData.get("city") ?? "").trim() || null,
-      street_address: String(formData.get("street") ?? "").trim() || null,
-      postal_code: String(formData.get("postal") ?? "").trim() || null,
+      full_name: fullName,
+      country_code: countryCode,
+      region,
+      city,
+      street_address: street,
+      postal_code: postal,
       updated_at: new Date().toISOString(),
     })
     .eq("id", user.id);
 
-  if (error) return { error: error.message };
+  if (error) return { error: "Could not update profile." };
   revalidatePath("/account");
   return { success: true };
 }

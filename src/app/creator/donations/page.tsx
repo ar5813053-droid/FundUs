@@ -33,22 +33,22 @@ export default async function CreatorDonationsPage() {
             .eq("status", "pending")
             .order("created_at", { ascending: false });
           const titleById = new Map((myCampaigns ?? []).map((c) => [c.id, c]));
-          items = (donations ?? []).map((d) => ({
-            id: d.id,
-            campaignId: d.campaign_id,
-            campaignSlug: titleById.get(d.campaign_id)?.slug ?? "",
-            campaignTitle: titleById.get(d.campaign_id)?.title ?? "",
-            donorName: d.donor_name,
-            donorEmail: d.donor_email,
+          items = ((donations ?? []) as Array<Record<string, unknown>>).map((d) => ({
+            id: String(d.id),
+            campaignId: String(d.campaign_id),
+            campaignSlug: titleById.get(String(d.campaign_id))?.slug ?? "",
+            campaignTitle: titleById.get(String(d.campaign_id))?.title ?? "",
+            donorName: String(d.donor_name),
+            donorEmail: String(d.donor_email),
             amount: Number(d.amount),
             currency: d.currency as CurrencyCode,
-            transactionId: d.transaction_reference,
-            paymentDate: d.payment_date,
-            message: d.message ?? undefined,
-            receiptFileName: d.receipt_path ?? undefined,
-            status: d.status,
-            submittedAt: d.created_at,
-            reviewNote: d.review_note ?? undefined,
+            transactionId: String(d.transaction_reference),
+            paymentDate: String(d.payment_date),
+            message: (d.message as string | null) ?? undefined,
+            receiptFileName: (d.receipt_path as string | null) ?? undefined,
+            status: d.status as DonationSubmission["status"],
+            submittedAt: String(d.created_at),
+            reviewNote: (d.review_note as string | null) ?? undefined,
           }));
         }
       }

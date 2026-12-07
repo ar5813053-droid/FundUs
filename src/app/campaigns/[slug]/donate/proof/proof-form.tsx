@@ -77,6 +77,13 @@ export function ProofForm({
                   {error}
                 </p>
               )}
+              <p className="rounded-lg bg-info-light px-3 py-2 text-xs text-info">
+                You must be signed in to upload a private receipt.{" "}
+                <Link href="/sign-in" className="font-medium underline">
+                  Sign in
+                </Link>{" "}
+                if you have not already.
+              </p>
               <Input label="Your name" name="name" required autoComplete="name" />
               <Input label="Email" name="email" type="email" required autoComplete="email" />
               <Input label="Transaction / reference ID" name="txid" required />

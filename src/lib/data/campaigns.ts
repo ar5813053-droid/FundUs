@@ -71,6 +71,48 @@ function fromDemo(c: (typeof DEMO_CAMPAIGNS)[0]): PublicCampaignView {
   };
 }
 
+type CampaignRow = {
+  id: string;
+  slug: string;
+  title: string;
+  short_description: string;
+  story: string;
+  category: string;
+  goal: number | string;
+  currency: string;
+  country_code?: string | null;
+  location?: string | null;
+  beneficiary_name?: string | null;
+  status: string;
+  identity_verified?: boolean;
+  created_at: string;
+  end_date?: string | null;
+  campaign_media?: Array<{
+    id: string;
+    media_type: "image" | "video";
+    storage_path: string;
+    sort_order: number;
+  }>;
+  campaign_payment_methods?:
+    | {
+        provider_name: string;
+        payment_link?: string | null;
+        method: string;
+        recipient_display_name: string;
+        qr_code_path?: string | null;
+        instructions?: string | null;
+      }
+    | Array<{
+        provider_name: string;
+        payment_link?: string | null;
+        method: string;
+        recipient_display_name: string;
+        qr_code_path?: string | null;
+        instructions?: string | null;
+      }>;
+};
+
+
 export async function listPublishedCampaigns(): Promise<PublicCampaignView[]> {
   if (!hasSupabaseEnv()) {
     return getApprovedCampaigns().map(fromDemo);
@@ -94,15 +136,16 @@ export async function listPublishedCampaigns(): Promise<PublicCampaignView[]> {
 
     if (error) {
       console.error("listPublishedCampaigns", error.message);
-      return getApprovedCampaigns().map(fromDemo);
+      throw new Error("Unable to load campaigns from the database.");
     }
 
-    const ids = (rows ?? []).map((r) => r.id);
+    const rowList = (rows ?? []) as CampaignRow[];
+    const ids = rowList.map((r) => r.id);
     const totals = await fetchTotals(ids);
-    return (rows ?? []).map((r) => mapCampaign(r, totals.get(r.id)));
+    return rowList.map((r) => mapCampaign(r, totals.get(r.id)));
   } catch (e) {
     console.error(e);
-    return getApprovedCampaigns().map(fromDemo);
+    throw e instanceof Error ? e : new Error("Unable to load campaigns.");
   }
 }
 
@@ -130,15 +173,19 @@ export async function getPublishedCampaignBySlug(
       .eq("slug", slug)
       .maybeSingle();
 
-    if (error || !r || !isPublicCampaign(r.status)) {
+    if (error || !r) {
+      return null;
+    }
+    const row = r as { id: string; status: import("@/types/database").DbCampaignStatus } & Record<string, unknown>;
+    if (!isPublicCampaign(row.status)) {
       return null;
     }
 
-    const totals = await fetchTotals([r.id]);
-    return mapCampaign(r, totals.get(r.id));
-  } catch {
-    const d = getCampaignBySlug(slug);
-    return d && d.status === "approved" ? fromDemo(d) : null;
+    const totals = await fetchTotals([row.id]);
+    return mapCampaign(row as CampaignRow, totals.get(row.id));
+  } catch (e) {
+    console.error(e);
+    throw e instanceof Error ? e : new Error("Unable to load campaign.");
   }
 }
 
@@ -150,18 +197,21 @@ async function fetchTotals(campaignIds: string[]) {
     .from("campaign_fundraising_totals")
     .select("campaign_id, verified_amount, verified_count")
     .in("campaign_id", campaignIds);
-  for (const t of data ?? []) {
-    map.set(t.campaign_id, {
-      verified_amount: Number(t.verified_amount ?? 0),
-      verified_count: Number(t.verified_count ?? 0),
+  for (const row of (data ?? []) as Array<{
+    campaign_id: string;
+    verified_amount: number | null;
+    verified_count: number | null;
+  }>) {
+    map.set(row.campaign_id, {
+      verified_amount: Number(row.verified_amount ?? 0),
+      verified_count: Number(row.verified_count ?? 0),
     });
   }
   return map;
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 function mapCampaign(
-  r: any,
+  r: CampaignRow,
   totals?: { verified_amount: number; verified_count: number }
 ): PublicCampaignView {
   const mediaRows = (r.campaign_media ?? [])

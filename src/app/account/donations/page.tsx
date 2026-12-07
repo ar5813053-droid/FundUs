@@ -40,15 +40,15 @@ export default async function DonationsPage() {
           .select("id, amount, currency, transaction_reference, status, campaign_id, campaigns(title)")
           .eq("donor_id", user.id)
           .order("created_at", { ascending: false });
-        for (const d of data ?? []) {
+        for (const d of (data ?? []) as Array<Record<string, unknown>>) {
           const camp = d.campaigns as unknown as { title: string } | null;
           items.push({
-            id: d.id,
+            id: String(d.id),
             title: camp?.title ?? "Campaign",
             amount: Number(d.amount),
             currency: d.currency as CurrencyCode,
-            tx: d.transaction_reference,
-            status: d.status,
+            tx: String(d.transaction_reference),
+            status: d.status as "pending" | "verified" | "rejected",
           });
         }
       }

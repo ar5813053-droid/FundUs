@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
 import { EmptyState } from "@/components/ui/empty-state";
-import { formatINR } from "@/lib/utils";
+import { formatMoney } from "@/lib/utils";
 
 export function ReviewQueue({ campaigns }: { campaigns: Campaign[] }) {
   const [items, setItems] = useState(campaigns);
@@ -56,7 +56,7 @@ export function ReviewQueue({ campaigns }: { campaigns: Campaign[] }) {
                   <span>·</span>
                   <span>{c.location}</span>
                   <span>·</span>
-                  <span>Goal {formatINR(c.goal)}</span>
+                  <span>Goal {formatMoney(c.goal, c.currency || "USD")}</span>
                 </div>
               </div>
               <Badge variant="warning">{c.status}</Badge>
