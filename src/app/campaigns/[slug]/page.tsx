@@ -1,23 +1,15 @@
 import type { Metadata } from "next";
-import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import {
-  ExternalLink,
-  MapPin,
-  Share2,
-  ShieldCheck,
-  Flag,
-  User,
-} from "lucide-react";
+import { MapPin, Share2, ShieldCheck, Flag, User } from "lucide-react";
 import { getCampaignBySlug, getApprovedCampaigns, CATEGORIES } from "@/data/campaigns";
 import { Container, Section } from "@/components/ui/container";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Progress } from "@/components/ui/progress";
 import { Card, CardContent } from "@/components/ui/card";
 import { CampaignCard } from "@/components/campaign/campaign-card";
-import { formatINR, percentRaised } from "@/lib/utils";
+import { MediaCarousel } from "@/components/campaign/media-carousel";
+import { FundraisingProgress } from "@/components/campaign/fundraising-progress";
 
 type Props = { params: Promise<{ slug: string }> };
 
@@ -29,10 +21,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
   const campaign = getCampaignBySlug(slug);
   if (!campaign || campaign.status !== "approved") return { title: "Campaign" };
-  return {
-    title: campaign.title,
-    description: campaign.shortDescription,
-  };
+  return { title: campaign.title, description: campaign.shortDescription };
 }
 
 export default async function CampaignDetailPage({ params }: Props) {
@@ -40,7 +29,6 @@ export default async function CampaignDetailPage({ params }: Props) {
   const campaign = getCampaignBySlug(slug);
   if (!campaign || campaign.status !== "approved") notFound();
 
-  const pct = percentRaised(campaign.raised, campaign.goal);
   const categoryLabel =
     CATEGORIES.find((c) => c.id === campaign.category)?.label ?? campaign.category;
   const related = getApprovedCampaigns()
@@ -53,18 +41,10 @@ export default async function CampaignDetailPage({ params }: Props) {
         <Container>
           <div className="grid gap-10 lg:grid-cols-3">
             <div className="space-y-6 lg:col-span-2">
-              <div className="relative aspect-[16/9] overflow-hidden rounded-2xl bg-primary-light">
-                <Image
-                  src={campaign.imageUrl}
-                  alt=""
-                  fill
-                  priority
-                  className="object-cover"
-                  sizes="(max-width: 1024px) 100vw, 66vw"
-                />
-              </div>
+              <MediaCarousel media={campaign.media} title={campaign.title} />
               <div className="flex flex-wrap gap-2">
                 <Badge variant="primary">{categoryLabel}</Badge>
+                <Badge variant="outline">{campaign.currency}</Badge>
                 {campaign.verified ? (
                   <Badge variant="success" className="gap-1">
                     <ShieldCheck className="h-3 w-3" />
@@ -88,14 +68,13 @@ export default async function CampaignDetailPage({ params }: Props) {
                   {campaign.location}
                 </span>
               </div>
-              <div className="prose prose-slate max-w-none dark:prose-invert">
+              <div>
                 {campaign.story.split("\n\n").map((para, i) => (
-                  <p key={i} className="mb-4 text-foreground/90 leading-relaxed">
+                  <p key={i} className="mb-4 leading-relaxed text-foreground/90">
                     {para}
                   </p>
                 ))}
               </div>
-
               {campaign.updates && campaign.updates.length > 0 && (
                 <div className="space-y-4 border-t border-border pt-8">
                   <h2 className="font-display text-xl font-semibold">Updates</h2>
@@ -112,44 +91,29 @@ export default async function CampaignDetailPage({ params }: Props) {
               )}
             </div>
 
-            {/* Sidebar — donation CTA isolated from any future ads */}
             <aside className="lg:col-span-1">
               <div className="sticky top-24 space-y-4">
                 <Card className="shadow-md">
                   <CardContent className="space-y-5 p-6">
-                    <div>
-                      <p className="text-2xl font-bold text-foreground">
-                        {formatINR(campaign.raised)}
-                      </p>
-                      <p className="text-sm text-muted-foreground">
-                        raised of {formatINR(campaign.goal)} goal
-                      </p>
-                    </div>
-                    <Progress value={pct} showLabel />
+                    <FundraisingProgress
+                      raised={campaign.raised}
+                      goal={campaign.goal}
+                      currency={campaign.currency}
+                      donationCount={campaign.verifiedDonationCount}
+                    />
                     <p className="text-xs text-muted-foreground">
-                      Beneficiary: <strong className="text-foreground">{campaign.beneficiaryName}</strong>
+                      Beneficiary:{" "}
+                      <strong className="text-foreground">{campaign.beneficiaryName}</strong>
                     </p>
-                    {campaign.donationLink ? (
-                      <a
-                        href={campaign.donationLink}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="block"
-                      >
-                        <Button className="w-full" size="lg">
-                          Donate via external link
-                          <ExternalLink className="h-4 w-4" />
-                        </Button>
-                      </a>
-                    ) : (
-                      <Button className="w-full" size="lg" disabled>
-                        Donation link unavailable
+                    <Link href={`/campaigns/${campaign.slug}/donate`} className="block">
+                      <Button className="w-full" size="lg">
+                        Donate
                       </Button>
-                    )}
+                    </Link>
                     <p className="text-center text-xs text-muted-foreground">
-                      FundUs charges <strong>0% platform commission</strong>. You will leave this
-                      site to complete payment. Gateway fees may apply. Foreign donations are not
-                      supported in the MVP.
+                      FundUs charges <strong>0% platform commission</strong>. You pay the campaign
+                      organizer through their payment instructions. Only verified donations increase
+                      the raised total.
                     </p>
                     <div className="flex gap-2">
                       <Button variant="outline" className="flex-1" type="button">
@@ -166,8 +130,8 @@ export default async function CampaignDetailPage({ params }: Props) {
                   <CardContent className="space-y-2 p-4 text-sm">
                     <h3 className="font-semibold">Transparency</h3>
                     <p className="text-muted-foreground">
-                      This is a <strong>demo campaign</strong>. No real money is collected through
-                      FundUs in Phase 1.x. Approval and verification badges reflect sample data only.
+                      Demo campaign. FundUs does not process or hold donations. Payment happens with
+                      the organizer; you then submit proof for manual verification.
                     </p>
                   </CardContent>
                 </Card>

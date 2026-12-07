@@ -5,7 +5,7 @@ import type { Campaign } from "@/types";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
-import { formatCompactINR, percentRaised } from "@/lib/utils";
+import { formatCompactMoney, percentRaised } from "@/lib/utils";
 import { CATEGORIES } from "@/data/campaigns";
 
 export function CampaignCard({ campaign }: { campaign: Campaign }) {
@@ -23,8 +23,11 @@ export function CampaignCard({ campaign }: { campaign: Campaign }) {
             className="object-cover transition-transform duration-300 hover:scale-105"
             sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
           />
-          <div className="absolute left-3 top-3 flex gap-2">
+          <div className="absolute left-3 top-3 flex flex-wrap gap-2">
             <Badge variant="primary">{categoryLabel}</Badge>
+            <Badge variant="outline" className="bg-surface/90 backdrop-blur">
+              {campaign.currency}
+            </Badge>
             {campaign.verified && (
               <Badge variant="success" className="gap-1">
                 <ShieldCheck className="h-3 w-3" />
@@ -45,11 +48,13 @@ export function CampaignCard({ campaign }: { campaign: Campaign }) {
           <Progress value={pct} />
           <div className="flex items-baseline justify-between gap-2 text-sm">
             <p>
-              <span className="font-semibold text-foreground">{formatCompactINR(campaign.raised)}</span>
+              <span className="font-semibold text-foreground">
+                {formatCompactMoney(campaign.raised, campaign.currency)}
+              </span>
               <span className="text-muted-foreground"> raised</span>
             </p>
             <p className="text-muted-foreground">
-              of {formatCompactINR(campaign.goal)} · {pct}%
+              of {formatCompactMoney(campaign.goal, campaign.currency)} · {pct}%
             </p>
           </div>
         </div>

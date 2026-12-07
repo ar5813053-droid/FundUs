@@ -18,18 +18,18 @@ const manrope = Manrope({
 
 export const metadata: Metadata = {
   title: {
-    default: "FundUs — Crowdfunding for India",
+    default: "FundUs — Global Crowdfunding",
     template: "%s | FundUs",
   },
   description:
-    "FundUs is an India-focused crowdfunding platform with 0% platform commission. Campaigns are manually reviewed before going public.",
-  keywords: ["crowdfunding", "India", "fundraising", "medical crowdfunding", "FundUs"],
+    "FundUs is an Global crowdfunding platform with 0% platform commission. Campaigns are manually reviewed before going public.",
+  keywords: ["crowdfunding", "fundraising", "global", "medical crowdfunding", "FundUs"],
   openGraph: {
-    title: "FundUs — Crowdfunding for India",
+    title: "FundUs — Global Crowdfunding",
     description:
       "Raise and give with transparency. 0% platform commission. Manual verification before campaigns go public.",
     siteName: "FundUs",
-    locale: "en_IN",
+    locale: "en",
     type: "website",
   },
 };

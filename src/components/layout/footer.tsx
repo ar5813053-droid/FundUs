@@ -44,11 +44,11 @@ export function Footer() {
               FundUs
             </Link>
             <p className="mt-4 max-w-xs text-sm text-muted-foreground">
-              India-focused crowdfunding with <strong className="text-foreground">0% platform commission</strong>.
+              Global crowdfunding with <strong className="text-foreground">0% platform commission</strong>.
               Campaigns are reviewed before going public.
             </p>
             <p className="mt-3 text-xs text-muted-foreground">
-              Payment gateway fees may still apply via external links. Foreign donations are disabled in the MVP.
+              Organizers supply payment instructions. Only verified donations count toward raised totals.
             </p>
           </div>
           {columns.map((col) => (
@@ -70,7 +70,7 @@ export function Footer() {
           ))}
         </div>
         <div className="mt-12 flex flex-col gap-3 border-t border-border pt-8 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
-          <p>© {new Date().getFullYear()} FundUs. Built for India.</p>
+          <p>© {new Date().getFullYear()} FundUs. Global crowdfunding.</p>
           <p>Demo content only — no real payments are processed on this site.</p>
         </div>
       </div>

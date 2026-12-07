@@ -25,15 +25,15 @@ export default function HomePage() {
           <div className="mx-auto max-w-3xl text-center">
             <p className="mb-4 inline-flex items-center gap-2 rounded-full border border-border bg-surface px-3 py-1 text-xs font-medium text-primary shadow-sm">
               <Sparkles className="h-3.5 w-3.5" />
-              0% platform commission · Made for India
+              0% platform commission · Global crowdfunding
             </p>
             <h1 className="font-display text-4xl font-bold tracking-tight text-foreground sm:text-5xl lg:text-6xl text-balance">
               Raise funds with trust. Give with confidence.
             </h1>
             <p className="mx-auto mt-6 max-w-2xl text-base text-muted-foreground sm:text-lg text-balance">
-              FundUs is an India-focused crowdfunding platform. Anyone can submit a campaign —
-              we manually review and verify before it goes public. External donation links keep
-              the MVP simple and transparent.
+              FundUs is a global crowdfunding platform. Anyone can submit a campaign — we manually
+              review before it goes public. Organizers share their own payment instructions; only
+              verified donations count toward raised totals.
             </p>
             <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
               <Link href="/explore">
@@ -117,7 +117,7 @@ export default function HomePage() {
               {
                 icon: HeartHandshake,
                 title: "3. Share & receive support",
-                body: "Approved campaigns can be shared. Supporters use external donation links in the MVP.",
+                body: "Approved campaigns can be shared. Supporters follow organizer payment instructions, then submit proof for verification.",
               },
             ].map((step) => (
               <div key={step.title} className="text-center">
@@ -153,7 +153,7 @@ export default function HomePage() {
                   {
                     icon: Shield,
                     title: "Clear expectations",
-                    body: "Foreign donations are disabled in the MVP. Ads never interrupt donation flows.",
+                    body: "Campaigns can use different currencies. Ads never interrupt donation flows.",
                   },
                 ].map((item) => (
                   <li key={item.title} className="flex gap-4">

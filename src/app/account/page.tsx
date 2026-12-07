@@ -4,14 +4,15 @@ import { Container, Section } from "@/components/ui/container";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Heart, Settings, Shield, History, Bookmark } from "lucide-react";
+import { Heart, Settings, Shield, History, Bookmark, ClipboardCheck } from "lucide-react";
 
 export const metadata: Metadata = { title: "My account" };
 
 const links = [
-  { href: "/account/settings", label: "Account settings", icon: Settings },
+  { href: "/account/settings", label: "Account & location settings", icon: Settings },
   { href: "/account/security", label: "Security", icon: Shield },
-  { href: "/account/donations", label: "Donation history", icon: History },
+  { href: "/account/donations", label: "My donation submissions", icon: History },
+  { href: "/creator/donations", label: "Review donations (creator)", icon: ClipboardCheck },
   { href: "/account/saved", label: "Saved campaigns", icon: Bookmark },
   { href: "/start-campaign", label: "Start a campaign", icon: Heart },
 ];
@@ -34,7 +35,7 @@ export default function AccountPage() {
             </div>
             <div>
               <p className="font-semibold">Demo User</p>
-              <p className="text-sm text-muted-foreground">demo@fundus.in</p>
+              <p className="text-sm text-muted-foreground">demo@example.com</p>
             </div>
           </CardContent>
         </Card>

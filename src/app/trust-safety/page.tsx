@@ -26,8 +26,8 @@ export default function TrustSafetyPage() {
             },
             {
               icon: Ban,
-              t: "Foreign donations disabled (MVP)",
-              d: "International donations are not supported in the initial product to keep compliance simple.",
+              t: "Currency-aware campaigns",
+              d: "Each campaign uses its own currency. Raised totals are never mixed across currencies without conversion infrastructure.",
             },
             {
               icon: Megaphone,
