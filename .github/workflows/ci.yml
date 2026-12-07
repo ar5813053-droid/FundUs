@@ -24,6 +24,15 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Diagnose Next.js installation
+        run: |
+          echo "== npm ls next =="
+          npm ls next --depth=0
+          echo "== next binary =="
+          ls -la node_modules/.bin/next || echo "MISSING: node_modules/.bin/next"
+          echo "== npm exec next --version =="
+          npm exec -- next --version
+
       - name: ESLint
         run: npm run lint
 
