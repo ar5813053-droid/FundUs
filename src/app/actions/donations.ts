@@ -79,7 +79,8 @@ export async function submitDonationProof(formData: FormData): Promise<DonationA
       });
 
     if (upErr) {
-      return { error: `Receipt upload failed: ${upErr.message}` };
+      console.error("donation receipt upload failed", upErr.message);
+      return { error: "Could not upload receipt. Please try again with a smaller image or PDF." };
     }
     uploadedPath = path;
     receiptPath = path;

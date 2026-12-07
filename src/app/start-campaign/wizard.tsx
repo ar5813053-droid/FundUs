@@ -23,6 +23,7 @@ export function CampaignWizard() {
   const [submitted, setSubmitted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submitWarnings, setSubmitWarnings] = useState<string[]>([])
   const [mediaFiles, setMediaFiles] = useState<File[]>([]);
   const [qrFile, setQrFile] = useState<File | null>(null);
   const [country, setCountry] = useState("");
@@ -49,18 +50,40 @@ export function CampaignWizard() {
   }
 
   if (submitted) {
+    const hasWarnings = submitWarnings.length > 0;
     return (
       <Section>
         <Container className="max-w-lg text-center">
-          <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-success-light text-success">
+          <div
+            className={`mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full ${
+              hasWarnings ? "bg-warning-light text-warning" : "bg-success-light text-success"
+            }`}
+          >
             <Check className="h-8 w-8" />
           </div>
-          <h1 className="font-display text-2xl font-bold">Submitted for review</h1>
+          <h1 className="font-display text-2xl font-bold">
+            {hasWarnings ? "Campaign saved with warnings" : "Submitted for review"}
+          </h1>
           <p className="mt-3 text-muted-foreground">
-            Your campaign is <strong>not published</strong>. Admin approval and identity verification are
-            required before public listing. Payment details will be shown to donors only after approval.
+            Your campaign was created and is <strong>not published</strong>. Admin approval and identity
+            verification are required before public listing.
           </p>
-          <p className="mt-2 text-sm text-muted-foreground">Your submission is stored with status pending_review until an admin publishes it.</p>
+          <p className="mt-2 text-sm text-muted-foreground">
+            Status is <strong>pending_review</strong> until an admin publishes it.
+          </p>
+          {hasWarnings && (
+            <div className="mt-4 rounded-xl border border-warning/30 bg-warning-light p-4 text-left text-sm text-warning">
+              <p className="font-semibold">Some uploads did not complete:</p>
+              <ul className="mt-2 list-disc space-y-1 pl-5">
+                {submitWarnings.map((w) => (
+                  <li key={w}>{w}</li>
+                ))}
+              </ul>
+              <p className="mt-2 text-xs">
+                Campaign and payment details were saved. Media or QR may need to be re-added later.
+              </p>
+            </div>
+          )}
           <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:justify-center">
             <Link href="/account">
               <Button variant="outline">Go to account</Button>
@@ -78,7 +101,7 @@ export function CampaignWizard() {
     <Section>
       <Container className="max-w-2xl">
         <Badge variant="info" className="mb-4">
-          Demo wizard — uploads stay in the browser
+          Creates a real campaign when Supabase is configured · media goes to storage
         </Badge>
         <h1 className="font-display text-3xl font-bold">Start a campaign</h1>
         <p className="mt-2 text-muted-foreground">
@@ -173,7 +196,7 @@ export function CampaignWizard() {
                     </ul>
                   ) : (
                     <p className="text-xs text-muted-foreground">
-                      Multiple media supported. Demo only — files are not uploaded to a server.
+                      Multiple media supported. Files upload to campaign media storage when you submit.
                     </p>
                   )}
                 </div>
@@ -357,6 +380,7 @@ export function CampaignWizard() {
                       setSubmitError(res.error);
                       return;
                     }
+                    setSubmitWarnings(res.warnings ?? []);
                     setSubmitted(true);
                   }}
                 >

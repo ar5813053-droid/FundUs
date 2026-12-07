@@ -14,7 +14,13 @@ const PLACEHOLDER_URL_MARKERS = [
   "localhost/supabase",
 ];
 
-/** Pure validation — used by hasSupabaseEnv and tests */
+/**
+ * Accept only:
+ * - https://<project-ref>.supabase.co
+ * - https://<project-ref>.supabase.in (regional)
+ * Optional explicit allowlist for known custom domains via SUPABASE_CUSTOM_HOSTS
+ * (comma-separated hostnames), e.g. db.example.com
+ */
 export function isValidSupabaseUrl(url: string | undefined | null): boolean {
   if (!url || typeof url !== "string") return false;
   const trimmed = url.trim();
@@ -24,10 +30,27 @@ export function isValidSupabaseUrl(url: string | undefined | null): boolean {
   try {
     const u = new URL(trimmed);
     if (u.protocol !== "https:") return false;
-    // project-ref.supabase.co or custom domain ending in supabase.co
-    if (!u.hostname.includes("supabase")) return false;
-    if (u.hostname === "supabase.co" || u.hostname === "www.supabase.co") return false;
-    return true;
+    if (u.username || u.password) return false;
+    const host = u.hostname.toLowerCase();
+
+    // Standard Supabase project hosts: <ref>.supabase.co or <ref>.supabase.in
+    const standard =
+      /^[a-z0-9-]+\.supabase\.co$/.test(host) ||
+      /^[a-z0-9-]+\.supabase\.in$/.test(host);
+    if (standard) {
+      // Reject bare/marketing hosts
+      if (host === "supabase.co" || host === "www.supabase.co") return false;
+      if (host === "supabase.in" || host === "www.supabase.in") return false;
+      return true;
+    }
+
+    const custom = (process.env.SUPABASE_CUSTOM_HOSTS ?? "")
+      .split(",")
+      .map((h) => h.trim().toLowerCase())
+      .filter(Boolean);
+    if (custom.includes(host)) return true;
+
+    return false;
   } catch {
     return false;
   }
@@ -39,7 +62,6 @@ export function isValidSupabaseAnonKey(key: string | undefined | null): boolean 
   if (!trimmed) return false;
   if (PLACEHOLDER_KEYS.has(trimmed.toLowerCase())) return false;
   if (trimmed.toLowerCase().startsWith("your-")) return false;
-  // JWT-like anon keys are typically long; publishable keys also exceed placeholders
   if (trimmed.length < 30) return false;
   return true;
 }

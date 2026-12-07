@@ -173,7 +173,11 @@ export async function getPublishedCampaignBySlug(
       .eq("slug", slug)
       .maybeSingle();
 
-    if (error || !r) {
+    if (error) {
+      console.error("getPublishedCampaignBySlug", error.message);
+      throw new Error("Unable to load campaign from the database.");
+    }
+    if (!r) {
       return null;
     }
     const row = r as { id: string; status: import("@/types/database").DbCampaignStatus } & Record<string, unknown>;
@@ -193,10 +197,14 @@ async function fetchTotals(campaignIds: string[]) {
   const map = new Map<string, { verified_amount: number; verified_count: number }>();
   if (campaignIds.length === 0) return map;
   const supabase = await createClient();
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from("campaign_fundraising_totals")
     .select("campaign_id, verified_amount, verified_count")
     .in("campaign_id", campaignIds);
+  if (error) {
+    console.error("campaign_fundraising_totals", error.message);
+    throw new Error("Unable to load verified fundraising totals.");
+  }
   for (const row of (data ?? []) as Array<{
     campaign_id: string;
     verified_amount: number | null;
