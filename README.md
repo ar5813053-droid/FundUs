@@ -2,46 +2,28 @@
 
 India-focused crowdfunding platform with **0% platform commission**.
 
-Campaign submissions are open to everyone. Campaigns require manual admin approval and identity verification before going public. External donation payment links are used in the initial MVP. Foreign donations are disabled initially.
+Campaign submissions are open to everyone. Campaigns require **manual admin approval** and identity verification before going public. The MVP uses **external donation links**. Foreign donations are disabled. Optional ads (future) must never interrupt donation flows.
 
 ## Status
 
-**Phase 1.0 — Project Foundation** (current)
+**Phases 1.0 – 2.0 (frontend)** — Design system, public site, auth UI, campaign wizard, account area, and admin review UI are implemented with **demo data**. No live payments, auth backend, or Supabase integration yet.
 
-Later phases will add authentication, Supabase integration, campaign management, admin tools, and more.
+## Tech stack
 
-## Tech Stack
+- Next.js 15.5.29 (App Router)
+- TypeScript (strict)
+- Tailwind CSS + CSS variables design tokens
+- Lucide React icons
+- React Hook Form + Zod (available for forms)
+- Inter + Manrope (Google Fonts)
 
-- **Framework:** Next.js (App Router)
-- **Language:** TypeScript (strict mode)
-- **Styling:** Tailwind CSS
-- **Forms & Validation:** React Hook Form + Zod
-- **Icons:** Lucide React
-- **Linting / Formatting:** ESLint + Prettier
-- **CI:** GitHub Actions
-- **Deployment target:** Vercel
-
-## Getting Started
-
-### Prerequisites
-
-- Node.js 20+
-- npm 10+
-
-### Setup
+## Getting started
 
 ```bash
-# Clone the repository
 git clone https://github.com/ar5813053-droid/FundUs.git
 cd FundUs
-
-# Install dependencies
 npm ci
-
-# Copy environment template
 cp .env.example .env.local
-
-# Start development server
 npm run dev
 ```
 
@@ -49,59 +31,30 @@ Open [http://localhost:3000](http://localhost:3000).
 
 ### Scripts
 
-| Command            | Description                    |
-|--------------------|--------------------------------|
-| `npm run dev`      | Start development server       |
-| `npm run build`    | Production build               |
-| `npm run start`    | Start production server        |
-| `npm run lint`     | Run ESLint                     |
-| `npm run typecheck`| TypeScript type checking       |
-| `npm run format`   | Format with Prettier           |
+| Command | Description |
+|---------|-------------|
+| `npm run dev` | Development server |
+| `npm run build` | Production build |
+| `npm run start` | Start production server |
+| `npm run lint` | ESLint |
+| `npm run typecheck` | TypeScript check |
 
-## Project Structure
+## Product rules (do not change)
 
-```
-src/
-├── app/                 # Next.js App Router pages & layouts
-├── components/
-│   ├── ui/              # Primitive UI components
-│   ├── layout/          # Layout components (header, footer, etc.)
-│   └── shared/          # Shared composite components
-├── features/            # Feature modules
-│   ├── auth/
-│   ├── profiles/
-│   └── admin/
-├── lib/
-│   ├── supabase/        # Supabase client helpers (future)
-│   ├── validation/      # Zod schemas
-│   └── security/        # Security utilities
-├── config/              # App configuration
-├── types/               # Shared TypeScript types
-└── hooks/               # Custom React hooks
+- **0% platform commission** (gateway fees may still apply on external links)
+- Campaigns public only after **admin approval**
+- **External** donation links in MVP
+- **Foreign donations disabled**
+- Ads never near donate actions or inside payment flows
 
-public/                  # Static assets
-.github/workflows/       # CI pipelines
-supabase/migrations/     # Database migrations (future)
-tests/                   # Tests (future)
-```
+## Demo content
 
-## Environment Variables
+Campaign listings use clearly labelled sample data. Admin approve/reject and auth flows are **simulated in the browser** and do not persist to a database.
 
-See `.env.example` for the full list of placeholder variables.  
-**Never commit real secrets.** Service-role keys must remain server-side only.
+## Environment
 
-## Security Notes (Phase 1.0)
-
-- No authentication or database integration yet.
-- No secrets are committed.
-- CI runs without real Supabase or third-party credentials.
+See `.env.example`. Never commit real secrets. Service-role keys must stay server-side only (future phases).
 
 ## License
 
 See [LICENSE](./LICENSE).
-
-## Contributing
-
-1. Create a feature branch from `main` (e.g. `feature/phase-1.0-foundation`).
-2. Make changes and open a pull request.
-3. Do not push directly to `main`.
