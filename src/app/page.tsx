@@ -81,7 +81,7 @@ export default async function HomePage() {
               </Link>
             </div>
             <p className="mt-6 text-xs text-muted-foreground">
-              Sample campaigns below are demo data only. No real payments are processed on this site.
+              Browse published campaigns below. Only verified donations count toward raised totals.
             </p>
           </div>
         </Container>
@@ -234,8 +234,8 @@ export default async function HomePage() {
               <CardContent className="space-y-4 p-8">
                 <h3 className="font-display text-xl font-bold">Transparency first</h3>
                 <p className="text-sm text-white/90">
-                  We do not invent donation totals or verified-user counts. Demo campaigns are
-                  clearly labelled. Live product metrics will only appear when backed by real data.
+                  Fundraising totals only include donations that have been verified. Campaigns are
+                  reviewed before they appear publicly.
                 </p>
                 <Link href="/trust-safety">
                   <Button variant="secondary" className="mt-2">

@@ -52,7 +52,7 @@ export default async function AccountPage() {
             <h1 className="font-display text-3xl font-bold">My account</h1>
             <p className="mt-1 text-muted-foreground">Manage your FundUs profile and activity.</p>
           </div>
-          <Badge variant="info">Supabase session</Badge>
+          <Badge variant="info">Signed in</Badge>
         </div>
         <Card className="mt-8">
           <CardContent className="flex items-center gap-4 p-6">

@@ -15,13 +15,13 @@ export default function AdminSettingsPage() {
               <strong>Platform commission:</strong> 0%
             </p>
             <p>
-              <strong>Foreign donations:</strong> Disabled (MVP)
+              <strong>Foreign donations:</strong> Disabled
             </p>
             <p>
               <strong>Payments:</strong> External links only
             </p>
             <p className="text-muted-foreground">
-              Settings are informational in this phase.
+              These settings summarize current platform policy.
             </p>
           </CardContent>
         </Card>

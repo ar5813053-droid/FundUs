@@ -17,7 +17,7 @@ export function ReviewQueue({ campaigns }: { campaigns: Campaign[] }) {
 
   function approve(id: string) {
     setItems((list) => list.filter((c) => c.id !== id));
-    setToast("Simulated approval — demo list updated in this session only.");
+    setToast("Status updated in this list only. Server-side campaign approval is not available here yet.");
   }
 
   function reject(id: string) {
@@ -25,7 +25,7 @@ export function ReviewQueue({ campaigns }: { campaigns: Campaign[] }) {
     setItems((list) => list.filter((c) => c.id !== id));
     setRejectId(null);
     setReason("");
-    setToast("Simulated rejection recorded in this session only.");
+    setToast("Status updated in this list only. Server-side campaign rejection is not available here yet.");
   }
 
   if (items.length === 0) {
@@ -34,7 +34,7 @@ export function ReviewQueue({ campaigns }: { campaigns: Campaign[] }) {
         {toast && (
           <p className="mb-4 rounded-lg bg-success-light px-4 py-3 text-sm text-success">{toast}</p>
         )}
-        <EmptyState title="Queue empty" description="No pending demo campaigns left in this session." />
+        <EmptyState title="Queue empty" description="No campaigns are waiting for review in this list." />
       </>
     );
   }
@@ -82,7 +82,7 @@ export function ReviewQueue({ campaigns }: { campaigns: Campaign[] }) {
             ) : (
               <div className="flex flex-wrap gap-2">
                 <Button type="button" variant="success" onClick={() => approve(c.id)}>
-                  Approve (demo)
+                  Approve
                 </Button>
                 <Button type="button" variant="outline" onClick={() => setRejectId(c.id)}>
                   Reject

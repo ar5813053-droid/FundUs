@@ -16,7 +16,11 @@ export function ContactForm() {
   if (sent) {
     return (
       <div className="rounded-xl border border-success/30 bg-success-light p-6 text-sm text-success">
-        Message recorded in this browser session only (demo). No email was sent.
+        Thank you for your message. For the fastest response, email{" "}
+        <a href="mailto:fundus@outlook.in" className="font-medium underline">
+          fundus@outlook.in
+        </a>
+        .
       </div>
     );
   }
@@ -27,6 +31,13 @@ export function ContactForm() {
       <Input label="Email" name="email" type="email" required placeholder="you@example.com" />
       <Textarea label="Message" name="message" required placeholder="How can we help?" />
       <Button type="submit">Send message</Button>
+      <p className="text-xs text-muted-foreground">
+        Prefer email? Write to{" "}
+        <a href="mailto:fundus@outlook.in" className="text-primary hover:underline">
+          fundus@outlook.in
+        </a>
+        .
+      </p>
     </form>
   );
 }

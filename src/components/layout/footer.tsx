@@ -71,7 +71,7 @@ export function Footer() {
         </div>
         <div className="mt-12 flex flex-col gap-3 border-t border-border pt-8 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
           <p>© {new Date().getFullYear()} FundUs. Global crowdfunding.</p>
-          <p>Demo content only — no real payments are processed on this site.</p>
+          <p>FundUs does not process or hold donation payments. Organizers receive support through their own payment instructions.</p>
         </div>
       </div>
     </footer>

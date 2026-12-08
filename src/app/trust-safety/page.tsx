@@ -22,7 +22,7 @@ export default function TrustSafetyPage() {
             {
               icon: Shield,
               t: "Verification badges",
-              d: "When verification is complete, campaigns can show a verified indicator. Demo data may show sample badges.",
+              d: "When verification is complete, campaigns can show a verified indicator where available.",
             },
             {
               icon: Ban,

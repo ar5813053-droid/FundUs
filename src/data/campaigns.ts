@@ -9,7 +9,7 @@ export const DEMO_CAMPAIGNS: Campaign[] = [
       "3-year-old Aarav needs urgent congenital heart surgery. Your support can give him a healthy future.",
     story: `Aarav is a cheerful 3-year-old from Pune who was diagnosed with a congenital heart defect. Doctors recommended corrective surgery as soon as possible.
 
-This is a **demo campaign** for FundUs. Verified donations only increase the raised total. Payment is completed externally via the organizer's instructions; FundUs does not process or hold funds.`,
+This is a sample campaign used for local development when the database is not connected. Verified donations only increase the raised total. Payment is completed externally via the organizer's instructions; FundUs does not process or hold funds.`,
     category: "medical",
     goal: 850000,
     raised: 412500,

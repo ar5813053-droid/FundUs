@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { Container, Section } from "@/components/ui/container";
-import { PENDING_DEMO_CAMPAIGNS } from "@/data/campaigns";
 import { ReviewQueue } from "./review-queue";
 
 export const metadata: Metadata = { title: "Campaign review queue" };
@@ -14,7 +13,7 @@ export default function ReviewPage() {
           Approve or reject pending submissions. Actions here do not change real data.
         </p>
         <div className="mt-8">
-          <ReviewQueue campaigns={PENDING_DEMO_CAMPAIGNS} />
+          <ReviewQueue campaigns={[]} />
         </div>
       </Container>
     </Section>

@@ -25,7 +25,7 @@ export function PaymentInstructions({ campaign, amount }: { campaign: Campaign; 
           <CardContent className="space-y-4 p-6">
             {!payment ? (
               <p className="text-sm text-muted-foreground">
-                This demo campaign has no payment instructions configured.
+                This campaign has no payment instructions configured yet.
               </p>
             ) : (
               <>
