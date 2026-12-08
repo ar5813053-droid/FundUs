@@ -182,22 +182,19 @@ export async function createCampaign(formData: FormData): Promise<ActionResult> 
     }
   }
 
-  // If user required media and all failed, report accurately (campaign + payment still exist)
+  // Partial success: campaign + payment saved even if every media upload failed
   if (mediaFiles.length > 0 && order === 0) {
-    return {
-      success: true,
-      campaignId: campaign.id,
-      slug: campaign.slug,
-      warnings: [
-        ...(warnings.length ? warnings : ["All media uploads failed"]),
-        "Campaign was created with payment details, but no media was attached. You can add media later or contact support.",
-      ],
-    };
+    warnings.push(
+      ...(warnings.length ? [] : ["All media uploads failed"]),
+      "Campaign was created with payment details, but no media was attached. You can add media later or contact support."
+    );
   }
 
+  // Always revalidate after a successful campaign + payment save (including media failures)
   revalidatePath("/explore");
   revalidatePath("/account");
   revalidatePath(`/campaigns/${campaign.slug}`);
+
   return {
     success: true,
     campaignId: campaign.id,
