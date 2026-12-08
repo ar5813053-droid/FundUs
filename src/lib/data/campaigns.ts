@@ -36,6 +36,10 @@ export type PublicCampaignView = {
   verifiedDonationCount: number;
 };
 
+export type ListCampaignsResult =
+  | { ok: true; campaigns: PublicCampaignView[] }
+  | { ok: false; error: string };
+
 function fromDemo(c: (typeof DEMO_CAMPAIGNS)[0]): PublicCampaignView {
   return {
     id: c.id,
@@ -71,22 +75,22 @@ function fromDemo(c: (typeof DEMO_CAMPAIGNS)[0]): PublicCampaignView {
   };
 }
 
-type CampaignRow = {
+/** Production campaigns row (+ nested relations) */
+export type CampaignRow = {
   id: string;
   slug: string;
   title: string;
-  short_description: string;
-  story: string;
+  summary: string;
+  description: string;
   category: string;
-  goal: number | string;
+  goal_amount: number | string;
   currency: string;
   country_code?: string | null;
   location?: string | null;
   beneficiary_name?: string | null;
   status: string;
-  identity_verified?: boolean;
   created_at: string;
-  end_date?: string | null;
+  end_at?: string | null;
   campaign_media?: Array<{
     id: string;
     media_type: "image" | "video";
@@ -94,58 +98,127 @@ type CampaignRow = {
     sort_order: number;
   }>;
   campaign_payment_methods?:
-    | {
-        provider_name: string;
-        payment_link?: string | null;
-        method: string;
-        recipient_display_name: string;
-        qr_code_path?: string | null;
-        instructions?: string | null;
-      }
-    | Array<{
-        provider_name: string;
-        payment_link?: string | null;
-        method: string;
-        recipient_display_name: string;
-        qr_code_path?: string | null;
-        instructions?: string | null;
-      }>;
+    | PaymentMethodRow
+    | PaymentMethodRow[]
+    | null;
 };
 
+type PaymentMethodRow = {
+  provider: string;
+  method_label: string;
+  recipient_name: string;
+  payment_link?: string | null;
+  payment_instructions?: string | null;
+  qr_storage_path?: string | null;
+  is_active?: boolean;
+};
+
+const CAMPAIGN_SELECT = `
+  id, slug, title, summary, description, category, goal_amount, currency,
+  country_code, location, beneficiary_name, status,
+  created_at, end_at, creator_id,
+  campaign_media ( id, media_type, storage_path, sort_order ),
+  campaign_payment_methods ( provider, method_label, recipient_name, payment_link, payment_instructions, qr_storage_path, is_active )
+`;
+
+/** Map DB row → UI view (frontend field names unchanged). */
+export function mapCampaignRow(
+  r: CampaignRow,
+  totals?: { verified_amount: number; verified_count: number }
+): PublicCampaignView {
+  const mediaRows = (r.campaign_media ?? [])
+    .slice()
+    .sort((a, b) => a.sort_order - b.sort_order);
+  const media = mediaRows.map((m) => ({
+    id: m.id,
+    type: m.media_type,
+    url: publicMediaUrl(m.storage_path),
+  }));
+
+  const payRaw = Array.isArray(r.campaign_payment_methods)
+    ? r.campaign_payment_methods.find((p) => p.is_active !== false) ??
+      r.campaign_payment_methods[0]
+    : r.campaign_payment_methods;
+  const pay = payRaw ?? null;
+
+  return {
+    id: r.id,
+    slug: r.slug,
+    title: r.title,
+    shortDescription: r.summary ?? "",
+    story: r.description ?? "",
+    category: r.category,
+    goal: Number(r.goal_amount),
+    raised: totals?.verified_amount ?? 0,
+    currency: r.currency as CurrencyCode,
+    countryCode: r.country_code ?? "",
+    location: r.location ?? "",
+    beneficiaryName: r.beneficiary_name ?? "",
+    organizerName: "",
+    status: r.status,
+    // identity_verified is not a campaigns column in production
+    verified: false,
+    createdAt: r.created_at,
+    endDate: r.end_at ?? undefined,
+    imageUrl: media[0]?.url ?? "/next.svg",
+    media,
+    payment: pay
+      ? {
+          providerName: pay.provider,
+          paymentLink: pay.payment_link ?? undefined,
+          method: pay.method_label,
+          recipientDisplayName: pay.recipient_name,
+          qrCodeUrl: pay.qr_storage_path
+            ? publicMediaUrl(pay.qr_storage_path)
+            : undefined,
+          instructions: pay.payment_instructions ?? undefined,
+        }
+      : undefined,
+    verifiedDonationCount: totals?.verified_count ?? 0,
+  };
+}
 
 export async function listPublishedCampaigns(): Promise<PublicCampaignView[]> {
+  const result = await listPublishedCampaignsResult();
+  if (!result.ok) {
+    throw new Error(result.error);
+  }
+  return result.campaigns;
+}
+
+/** Prefer this when callers must distinguish empty success vs failure. */
+export async function listPublishedCampaignsResult(): Promise<ListCampaignsResult> {
   if (!hasSupabaseEnv()) {
-    return getApprovedCampaigns().map(fromDemo);
+    // Local/demo only — not shown as production data on Vercel when env is set
+    return { ok: true, campaigns: getApprovedCampaigns().map(fromDemo) };
   }
 
   try {
     const supabase = await createClient();
     const { data: rows, error } = await supabase
       .from("campaigns")
-      .select(
-        `
-      id, slug, title, short_description, story, category, goal, currency,
-      country_code, location, beneficiary_name, status, identity_verified,
-      created_at, end_date, organizer_id,
-      campaign_media ( id, media_type, storage_path, sort_order ),
-      campaign_payment_methods ( provider_name, payment_link, method, recipient_display_name, qr_code_path, instructions )
-    `
-      )
+      .select(CAMPAIGN_SELECT)
       .eq("status", "published")
       .order("created_at", { ascending: false });
 
     if (error) {
-      console.error("listPublishedCampaigns", error.message);
-      throw new Error("Unable to load campaigns from the database.");
+      console.error("listPublishedCampaigns", error.message, error.code, error.details);
+      return { ok: false, error: "Unable to load campaigns from the database." };
     }
 
-    const rowList = (rows ?? []) as CampaignRow[];
+    const rowList = (rows ?? []) as unknown as CampaignRow[];
     const ids = rowList.map((r) => r.id);
     const totals = await fetchTotals(ids);
-    return rowList.map((r) => mapCampaign(r, totals.get(r.id)));
+    return {
+      ok: true,
+      campaigns: rowList.map((r) => mapCampaignRow(r, totals.get(r.id))),
+    };
   } catch (e) {
     console.error(e);
-    throw e instanceof Error ? e : new Error("Unable to load campaigns.");
+    return {
+      ok: false,
+      error: e instanceof Error ? e.message : "Unable to load campaigns.",
+    };
   }
 }
 
@@ -161,32 +234,23 @@ export async function getPublishedCampaignBySlug(
     const supabase = await createClient();
     const { data: r, error } = await supabase
       .from("campaigns")
-      .select(
-        `
-      id, slug, title, short_description, story, category, goal, currency,
-      country_code, location, beneficiary_name, status, identity_verified,
-      created_at, end_date, organizer_id,
-      campaign_media ( id, media_type, storage_path, sort_order ),
-      campaign_payment_methods ( provider_name, payment_link, method, recipient_display_name, qr_code_path, instructions )
-    `
-      )
+      .select(CAMPAIGN_SELECT)
       .eq("slug", slug)
       .maybeSingle();
 
     if (error) {
-      console.error("getPublishedCampaignBySlug", error.message);
+      console.error("getPublishedCampaignBySlug", error.message, error.code);
       throw new Error("Unable to load campaign from the database.");
     }
-    if (!r) {
-      return null;
-    }
-    const row = r as { id: string; status: import("@/types/database").DbCampaignStatus } & Record<string, unknown>;
-    if (!isPublicCampaign(row.status)) {
+    if (!r) return null;
+
+    const row = r as unknown as CampaignRow;
+    if (!isPublicCampaign(row.status as import("@/types/database").DbCampaignStatus)) {
       return null;
     }
 
     const totals = await fetchTotals([row.id]);
-    return mapCampaign(row as CampaignRow, totals.get(row.id));
+    return mapCampaignRow(row, totals.get(row.id));
   } catch (e) {
     console.error(e);
     throw e instanceof Error ? e : new Error("Unable to load campaign.");
@@ -216,58 +280,6 @@ async function fetchTotals(campaignIds: string[]) {
     });
   }
   return map;
-}
-
-function mapCampaign(
-  r: CampaignRow,
-  totals?: { verified_amount: number; verified_count: number }
-): PublicCampaignView {
-  const mediaRows = (r.campaign_media ?? [])
-    .slice()
-    .sort((a: { sort_order: number }, b: { sort_order: number }) => a.sort_order - b.sort_order);
-  const media = mediaRows.map(
-    (m: { id: string; media_type: "image" | "video"; storage_path: string }) => ({
-      id: m.id,
-      type: m.media_type,
-      url: publicMediaUrl(m.storage_path),
-    })
-  );
-  const pay = Array.isArray(r.campaign_payment_methods)
-    ? r.campaign_payment_methods[0]
-    : r.campaign_payment_methods;
-
-  return {
-    id: r.id,
-    slug: r.slug,
-    title: r.title,
-    shortDescription: r.short_description,
-    story: r.story,
-    category: r.category,
-    goal: Number(r.goal),
-    raised: totals?.verified_amount ?? 0,
-    currency: r.currency as CurrencyCode,
-    countryCode: r.country_code ?? "",
-    location: r.location ?? "",
-    beneficiaryName: r.beneficiary_name ?? "",
-    organizerName: "",
-    status: r.status,
-    verified: Boolean(r.identity_verified),
-    createdAt: r.created_at,
-    endDate: r.end_date ?? undefined,
-    imageUrl: media[0]?.url ?? "/next.svg",
-    media,
-    payment: pay
-      ? {
-          providerName: pay.provider_name,
-          paymentLink: pay.payment_link ?? undefined,
-          method: pay.method,
-          recipientDisplayName: pay.recipient_display_name,
-          qrCodeUrl: pay.qr_code_path ? publicMediaUrl(pay.qr_code_path) : undefined,
-          instructions: pay.instructions ?? undefined,
-        }
-      : undefined,
-    verifiedDonationCount: totals?.verified_count ?? 0,
-  };
 }
 
 export function slugify(title: string): string {

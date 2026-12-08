@@ -3,8 +3,10 @@ import Link from "next/link";
 import { CampaignCard } from "@/components/campaign/campaign-card";
 import { Container, Section } from "@/components/ui/container";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
 import { CATEGORIES } from "@/data/campaigns";
-import { listPublishedCampaigns } from "@/lib/data/campaigns";
+import { listPublishedCampaignsResult } from "@/lib/data/campaigns";
 import type { Campaign } from "@/types";
 
 export const metadata: Metadata = {
@@ -15,30 +17,33 @@ export const metadata: Metadata = {
 export const dynamic = "force-dynamic";
 
 export default async function ExplorePage() {
-  const list = await listPublishedCampaigns();
-  const campaigns: Campaign[] = list.map((c) => ({
-    id: c.id,
-    slug: c.slug,
-    title: c.title,
-    shortDescription: c.shortDescription,
-    story: c.story,
-    category: c.category as Campaign["category"],
-    goal: c.goal,
-    raised: c.raised,
-    currency: c.currency,
-    countryCode: c.countryCode,
-    media: c.media,
-    imageUrl: c.imageUrl,
-    beneficiaryName: c.beneficiaryName,
-    organizerName: c.organizerName,
-    location: c.location,
-    status: "approved",
-    verified: c.verified,
-    createdAt: c.createdAt,
-    endDate: c.endDate,
-    payment: c.payment,
-    verifiedDonationCount: c.verifiedDonationCount,
-  }));
+  const result = await listPublishedCampaignsResult();
+
+  const campaigns: Campaign[] = result.ok
+    ? result.campaigns.map((c) => ({
+        id: c.id,
+        slug: c.slug,
+        title: c.title,
+        shortDescription: c.shortDescription,
+        story: c.story,
+        category: c.category as Campaign["category"],
+        goal: c.goal,
+        raised: c.raised,
+        currency: c.currency,
+        countryCode: c.countryCode,
+        media: c.media,
+        imageUrl: c.imageUrl,
+        beneficiaryName: c.beneficiaryName,
+        organizerName: c.organizerName,
+        location: c.location,
+        status: "approved",
+        verified: c.verified,
+        createdAt: c.createdAt,
+        endDate: c.endDate,
+        payment: c.payment,
+        verifiedDonationCount: c.verifiedDonationCount,
+      }))
+    : [];
 
   return (
     <Section>
@@ -59,13 +64,46 @@ export default async function ExplorePage() {
             </Link>
           ))}
         </div>
-        <div className="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-          {campaigns.map((c) => (
-            <CampaignCard key={c.id} campaign={c} />
-          ))}
-        </div>
-        {campaigns.length === 0 && (
-          <p className="mt-10 text-center text-sm text-muted-foreground">No published campaigns yet.</p>
+
+        {!result.ok ? (
+          <div className="mt-12 rounded-2xl border border-border bg-surface px-6 py-12 text-center">
+            <h2 className="font-display text-xl font-semibold">Could not load campaigns</h2>
+            <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">
+              Something went wrong while loading published campaigns. This is not an empty catalog — please
+              try again shortly.
+            </p>
+            <div className="mt-6 flex flex-wrap justify-center gap-3">
+              <Link href="/explore">
+                <Button>Retry</Button>
+              </Link>
+              <Link href="/">
+                <Button variant="outline">Return home</Button>
+              </Link>
+            </div>
+          </div>
+        ) : campaigns.length === 0 ? (
+          <div className="mt-8">
+            <EmptyState
+              title="No campaigns running right now"
+              description="There are no active campaigns at the moment. New campaigns will appear here once they are reviewed and published."
+              action={
+                <div className="flex flex-wrap justify-center gap-3">
+                  <Link href="/start-campaign">
+                    <Button>Start a Campaign</Button>
+                  </Link>
+                  <Link href="/">
+                    <Button variant="outline">Return Home</Button>
+                  </Link>
+                </div>
+              }
+            />
+          </div>
+        ) : (
+          <div className="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+            {campaigns.map((c) => (
+              <CampaignCard key={c.id} campaign={c} />
+            ))}
+          </div>
         )}
       </Container>
     </Section>

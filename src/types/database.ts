@@ -1,4 +1,4 @@
-/** Hand-maintained until `supabase gen types` is run against fundus-production. */
+/** Hand-maintained types aligned to fundus-production schema. Prefer supabase gen types when available. */
 export type AccountRole = "donor" | "creator" | "admin";
 export type DbCampaignStatus =
   | "draft"
@@ -56,56 +56,53 @@ export interface Database {
       campaigns: {
         Row: {
           id: string;
-          organizer_id: string;
+          creator_id: string;
           slug: string;
           title: string;
-          short_description: string;
-          story: string;
+          summary: string;
+          description: string;
           category: string;
-          goal: number;
+          goal_amount: number;
           currency: string;
           country_code: string | null;
           location: string | null;
           beneficiary_name: string | null;
           status: DbCampaignStatus;
-          identity_verified: boolean;
           created_at: string;
           updated_at: string | null;
-          end_date: string | null;
+          end_at: string | null;
         };
         Insert: {
           id?: string;
-          organizer_id: string;
+          creator_id: string;
           slug: string;
           title: string;
-          short_description: string;
-          story: string;
+          summary: string;
+          description: string;
           category: string;
-          goal: number;
+          goal_amount: number;
           currency: string;
           country_code?: string | null;
           location?: string | null;
           beneficiary_name?: string | null;
           status?: DbCampaignStatus;
-          identity_verified?: boolean;
           created_at?: string;
           updated_at?: string | null;
-          end_date?: string | null;
+          end_at?: string | null;
         };
         Update: {
           title?: string;
-          short_description?: string;
-          story?: string;
+          summary?: string;
+          description?: string;
           category?: string;
-          goal?: number;
+          goal_amount?: number;
           currency?: string;
           country_code?: string | null;
           location?: string | null;
           beneficiary_name?: string | null;
           status?: DbCampaignStatus;
-          identity_verified?: boolean;
           updated_at?: string | null;
-          end_date?: string | null;
+          end_at?: string | null;
           slug?: string;
         };
         Relationships: [];
@@ -138,32 +135,35 @@ export interface Database {
         Row: {
           id: string;
           campaign_id: string;
-          provider_name: string;
+          provider: string;
+          method_label: string;
+          recipient_name: string;
           payment_link: string | null;
-          method: string;
-          recipient_display_name: string;
-          qr_code_path: string | null;
-          instructions: string | null;
+          payment_instructions: string | null;
+          qr_storage_path: string | null;
+          is_active: boolean;
           created_at: string;
         };
         Insert: {
           id?: string;
           campaign_id: string;
-          provider_name: string;
+          provider: string;
+          method_label: string;
+          recipient_name: string;
           payment_link?: string | null;
-          method: string;
-          recipient_display_name: string;
-          qr_code_path?: string | null;
-          instructions?: string | null;
+          payment_instructions?: string | null;
+          qr_storage_path?: string | null;
+          is_active?: boolean;
           created_at?: string;
         };
         Update: {
-          provider_name?: string;
+          provider?: string;
+          method_label?: string;
+          recipient_name?: string;
           payment_link?: string | null;
-          method?: string;
-          recipient_display_name?: string;
-          qr_code_path?: string | null;
-          instructions?: string | null;
+          payment_instructions?: string | null;
+          qr_storage_path?: string | null;
+          is_active?: boolean;
         };
         Relationships: [];
       };

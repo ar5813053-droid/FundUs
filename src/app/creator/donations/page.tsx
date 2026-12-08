@@ -23,7 +23,7 @@ export default async function CreatorDonationsPage() {
         const { data: myCampaigns } = await supabase
           .from("campaigns")
           .select("id, slug, title")
-          .eq("organizer_id", user.id);
+          .eq("creator_id", user.id);
         const ids = (myCampaigns ?? []).map((c) => c.id);
         if (ids.length) {
           const { data: donations } = await supabase

@@ -3,6 +3,7 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { revalidatePath } from "next/cache";
+import { getAuthCallbackUrl, getPasswordResetRedirectUrl } from "@/lib/app-url";
 
 export type AuthResult = { error?: string; success?: boolean; message?: string };
 
@@ -28,13 +29,12 @@ export async function signUp(formData: FormData): Promise<AuthResult> {
   if (!countryCode) return { error: "Country is required." };
 
   const supabase = await createClient();
-  const origin = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
 
   const { error } = await supabase.auth.signUp({
     email,
     password,
     options: {
-      emailRedirectTo: `${origin}/auth/callback?next=/account`,
+      emailRedirectTo: getAuthCallbackUrl("/account"),
       data: {
         full_name: fullName,
         country_code: countryCode,
@@ -84,9 +84,8 @@ export async function requestPasswordReset(formData: FormData): Promise<AuthResu
   if (!email) return { error: "Email is required." };
 
   const supabase = await createClient();
-  const origin = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
   const { error } = await supabase.auth.resetPasswordForEmail(email, {
-    redirectTo: `${origin}/auth/callback?next=/reset-password`,
+    redirectTo: getPasswordResetRedirectUrl(),
   });
   if (error) return { error: "Could not send reset email. Try again later." };
   return {

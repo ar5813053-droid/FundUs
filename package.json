@@ -10,7 +10,9 @@
     "typecheck": "tsc --noEmit",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "test:env": "node scripts/test-env.mjs"
+    "test:env": "node scripts/test-env.mjs",
+    "test:mapping": "node --import tsx scripts/test-mapping.ts",
+    "test": "npm run test:env && npm run test:mapping"
   },
   "dependencies": {
     "@supabase/ssr": "^0.5.2",

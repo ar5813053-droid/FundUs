@@ -13,35 +13,41 @@ import { Container, Section } from "@/components/ui/container";
 import { CampaignCard } from "@/components/campaign/campaign-card";
 import { Card, CardContent } from "@/components/ui/card";
 import { CATEGORIES } from "@/data/campaigns";
-import { listPublishedCampaigns } from "@/lib/data/campaigns";
+import { listPublishedCampaignsResult } from "@/lib/data/campaigns";
 import type { Campaign } from "@/types";
 
 export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
-  const list = await listPublishedCampaigns();
-  const featured: Campaign[] = list.slice(0, 3).map((c) => ({
-    id: c.id,
-    slug: c.slug,
-    title: c.title,
-    shortDescription: c.shortDescription,
-    story: c.story,
-    category: c.category as Campaign["category"],
-    goal: c.goal,
-    raised: c.raised,
-    currency: c.currency,
-    countryCode: c.countryCode,
-    media: c.media,
-    imageUrl: c.imageUrl,
-    beneficiaryName: c.beneficiaryName,
-    organizerName: c.organizerName,
-    location: c.location,
-    status: "approved",
-    verified: c.verified,
-    createdAt: c.createdAt,
-    payment: c.payment,
-    verifiedDonationCount: c.verifiedDonationCount,
-  }));
+  const featuredResult = await listPublishedCampaignsResult();
+  const featured: Campaign[] = featuredResult.ok
+    ? featuredResult.campaigns.slice(0, 3).map((c) => ({
+        id: c.id,
+        slug: c.slug,
+        title: c.title,
+        shortDescription: c.shortDescription,
+        story: c.story,
+        category: c.category as Campaign["category"],
+        goal: c.goal,
+        raised: c.raised,
+        currency: c.currency,
+        countryCode: c.countryCode,
+        media: c.media,
+        imageUrl: c.imageUrl,
+        beneficiaryName: c.beneficiaryName,
+        organizerName: c.organizerName,
+        location: c.location,
+        status: "approved",
+        verified: c.verified,
+        createdAt: c.createdAt,
+        payment: c.payment,
+        verifiedDonationCount: c.verifiedDonationCount,
+      }))
+    : [];
+  const featuredError = featuredResult.ok ? null : featuredResult.error;
+  if (featuredError) {
+    console.error("Home featured campaigns failed:", featuredError);
+  }
 
   return (
     <>
@@ -57,9 +63,9 @@ export default async function HomePage() {
               Raise funds with trust. Give with confidence.
             </h1>
             <p className="mx-auto mt-6 max-w-2xl text-base text-muted-foreground sm:text-lg text-balance">
-              FundUs is a global crowdfunding platform. Anyone can submit a campaign — we manually
-              review before it goes public. Organizers share their own payment instructions; only
-              verified donations count toward raised totals.
+              Welcome to FundUs — a global crowdfunding platform with <strong>0% platform commission</strong>.
+              Anyone can submit a campaign; we manually review and verify before it goes public. Donors support
+              organizers through their payment instructions, and only verified donations count toward raised totals.
             </p>
             <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
               <Link href="/explore">
@@ -87,17 +93,47 @@ export default async function HomePage() {
           <div className="mb-8 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
             <div>
               <h2 className="font-display text-2xl font-bold sm:text-3xl">Featured campaigns</h2>
-              <p className="mt-1 text-muted-foreground">Demo campaigns approved for public display</p>
+              <p className="mt-1 text-muted-foreground">
+                Published campaigns with verified-only fundraising totals
+              </p>
             </div>
             <Link href="/explore" className="text-sm font-medium text-primary hover:underline">
               View all →
             </Link>
           </div>
-          <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-            {featured.map((c) => (
-              <CampaignCard key={c.id} campaign={c} />
-            ))}
-          </div>
+          {featuredError ? (
+            <div className="rounded-2xl border border-border bg-surface px-6 py-10 text-center">
+              <p className="font-medium text-foreground">Featured campaigns could not be loaded</p>
+              <p className="mt-2 text-sm text-muted-foreground">
+                The rest of this page is still available. Please try Explore later, or refresh.
+              </p>
+              <Link href="/explore" className="mt-4 inline-block text-sm font-medium text-primary hover:underline">
+                Go to Explore
+              </Link>
+            </div>
+          ) : featured.length === 0 ? (
+            <div className="rounded-2xl border border-border bg-surface px-6 py-10 text-center">
+              <p className="font-medium text-foreground">No published campaigns yet</p>
+              <p className="mt-2 text-sm text-muted-foreground">
+                New campaigns appear here after review and publication. You can still explore how FundUs works
+                or submit a campaign for review.
+              </p>
+              <div className="mt-4 flex flex-wrap justify-center gap-3">
+                <Link href="/start-campaign">
+                  <Button>Start a campaign</Button>
+                </Link>
+                <Link href="/how-it-works">
+                  <Button variant="outline">How it works</Button>
+                </Link>
+              </div>
+            </div>
+          ) : (
+            <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+              {featured.map((c) => (
+                <CampaignCard key={c.id} campaign={c} />
+              ))}
+            </div>
+          )}
         </Container>
       </Section>
 
