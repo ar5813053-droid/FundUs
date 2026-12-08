@@ -13,6 +13,20 @@ import {
 } from "@/lib/storage";
 import { toDbCampaignStatus } from "@/lib/status-map";
 
+function logSupabaseError(context: string, error: { message?: string; code?: string; details?: string; hint?: string } | null | undefined) {
+  if (!error) {
+    console.error(context, "unknown error");
+    return;
+  }
+  console.error(context, {
+    message: error.message,
+    code: error.code,
+    details: error.details,
+    hint: error.hint,
+  });
+}
+
+
 export type ActionResult = {
   error?: string;
   success?: boolean;
@@ -105,8 +119,8 @@ export async function createCampaign(formData: FormData): Promise<ActionResult> 
     .single();
 
   if (error || !campaign) {
-    console.error("createCampaign insert", error?.message);
-    return { error: "Could not create campaign." };
+    logSupabaseError("createCampaign insert", error);
+    return { error: "Could not create campaign. Please try again." };
   }
 
   const campaignId = (campaign as { id: string; slug: string }).id;
@@ -124,7 +138,7 @@ export async function createCampaign(formData: FormData): Promise<ActionResult> 
   });
 
   if (payErr) {
-    console.error("payment method insert", payErr.message);
+    logSupabaseError("createCampaign payment_methods insert", payErr);
     await supabase.from("campaigns").delete().eq("id", campaignId).eq("creator_id", user.id);
     return {
       error: "Campaign was not saved because payment method setup failed. Please try again.",
@@ -145,6 +159,7 @@ export async function createCampaign(formData: FormData): Promise<ActionResult> 
       contentType: file.type,
     });
     if (upErr) {
+      logSupabaseError(`createCampaign media upload ${file.name}`, upErr);
       warnings.push(`Media upload failed for ${file.name}`);
       continue;
     }
@@ -155,6 +170,7 @@ export async function createCampaign(formData: FormData): Promise<ActionResult> 
       sort_order: order,
     });
     if (mediaRowErr) {
+      logSupabaseError(`createCampaign media row ${file.name}`, mediaRowErr);
       await supabase.storage.from(BUCKET_CAMPAIGN_MEDIA).remove([path]);
       warnings.push(`Media record failed for ${file.name}`);
       continue;
@@ -169,6 +185,7 @@ export async function createCampaign(formData: FormData): Promise<ActionResult> 
       contentType: qr.type,
     });
     if (qrErr) {
+      logSupabaseError("createCampaign QR upload", qrErr);
       warnings.push("QR code upload failed");
     } else {
       const { error: qrUpdateErr } = await supabase
@@ -176,6 +193,7 @@ export async function createCampaign(formData: FormData): Promise<ActionResult> 
         .update({ qr_storage_path: path })
         .eq("campaign_id", campaignId);
       if (qrUpdateErr) {
+        logSupabaseError("createCampaign QR attach", qrUpdateErr);
         warnings.push("QR uploaded but could not attach to payment method");
       }
     }
