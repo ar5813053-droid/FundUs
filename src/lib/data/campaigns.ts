@@ -121,6 +121,19 @@ const CAMPAIGN_SELECT = `
   campaign_payment_methods ( provider, method_label, recipient_name, payment_link, payment_instructions, qr_storage_path, is_active )
 `;
 
+
+/** Only active payment methods; never fall back to inactive rows. */
+export function selectActivePaymentMethod(
+  methods: CampaignRow["campaign_payment_methods"]
+): PaymentMethodRow | null {
+  if (methods == null) return null;
+  if (Array.isArray(methods)) {
+    if (methods.length === 0) return null;
+    return methods.find((p) => p.is_active !== false) ?? null;
+  }
+  return methods.is_active !== false ? methods : null;
+}
+
 /** Map DB row → UI view (frontend field names unchanged). */
 export function mapCampaignRow(
   r: CampaignRow,
@@ -135,11 +148,7 @@ export function mapCampaignRow(
     url: publicMediaUrl(m.storage_path),
   }));
 
-  const payRaw = Array.isArray(r.campaign_payment_methods)
-    ? r.campaign_payment_methods.find((p) => p.is_active !== false) ??
-      r.campaign_payment_methods[0]
-    : r.campaign_payment_methods;
-  const pay = payRaw ?? null;
+  const pay = selectActivePaymentMethod(r.campaign_payment_methods);
 
   return {
     id: r.id,
