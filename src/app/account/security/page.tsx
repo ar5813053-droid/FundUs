@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { Container, Section } from "@/components/ui/container";
-import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
+import { PasswordChangeForm } from "./password-change-form";
 
 export const metadata: Metadata = { title: "Security settings" };
 
@@ -10,12 +9,10 @@ export default function SecurityPage() {
     <Section>
       <Container className="max-w-lg">
         <h1 className="font-display text-2xl font-bold">Security</h1>
-        <p className="mt-1 text-sm text-muted-foreground">Password change is simulated only.</p>
-        <form className="mt-8 space-y-4">
-          <Input label="Current password" type="password" name="current" />
-          <Input label="New password" type="password" name="new" />
-          <Button type="button">Update password</Button>
-        </form>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Change your account password. You must enter your current password to continue.
+        </p>
+        <PasswordChangeForm />
       </Container>
     </Section>
   );
