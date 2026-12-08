@@ -101,7 +101,7 @@ export function CampaignWizard() {
     <Section>
       <Container className="max-w-2xl">
         <Badge variant="info" className="mb-4">
-          Creates a real campaign when Supabase is configured · media goes to storage
+          Submit your campaign for review. Approved campaigns can become publicly visible.
         </Badge>
         <h1 className="font-display text-3xl font-bold">Start a campaign</h1>
         <p className="mt-2 text-muted-foreground">

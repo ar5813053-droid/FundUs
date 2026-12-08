@@ -15,13 +15,13 @@ export default function AdminSettingsPage() {
               <strong>Platform commission:</strong> 0%
             </p>
             <p>
-              <strong>Foreign donations:</strong> Disabled
+              <strong>Payments:</strong> External links and organizer instructions only
             </p>
             <p>
-              <strong>Payments:</strong> External links only
+              <strong>Campaign visibility:</strong> Requires review before publication
             </p>
             <p className="text-muted-foreground">
-              These settings summarize current platform policy.
+              This page summarizes policy. It does not change live configuration.
             </p>
           </CardContent>
         </Card>

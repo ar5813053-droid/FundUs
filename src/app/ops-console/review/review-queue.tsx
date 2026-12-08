@@ -1,87 +1,137 @@
 "use client";
 
 import { useState } from "react";
-import type { Campaign } from "@/types";
+import type { PendingCampaignRow } from "@/app/actions/admin-campaigns";
+import { approveCampaign, rejectCampaign } from "@/app/actions/admin-campaigns";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
 import { EmptyState } from "@/components/ui/empty-state";
 import { formatMoney } from "@/lib/utils";
+import type { CurrencyCode } from "@/types";
+import { useRouter } from "next/navigation";
 
-export function ReviewQueue({ campaigns }: { campaigns: Campaign[] }) {
-  const [items, setItems] = useState(campaigns);
+export function ReviewQueue({
+  campaigns: initial,
+  loadError,
+}: {
+  campaigns: PendingCampaignRow[];
+  loadError?: string;
+}) {
+  const router = useRouter();
+  const [items, setItems] = useState(initial);
   const [rejectId, setRejectId] = useState<string | null>(null);
   const [reason, setReason] = useState("");
   const [toast, setToast] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
 
-  function approve(id: string) {
+  async function approve(id: string) {
+    if (busyId) return;
+    setBusyId(id);
+    setError(null);
+    setToast(null);
+    const r = await approveCampaign(id);
+    setBusyId(null);
+    if (r.error) {
+      setError(r.error);
+      return;
+    }
     setItems((list) => list.filter((c) => c.id !== id));
-    setToast("Status updated in this list only. Server-side campaign approval is not available here yet.");
+    setToast("Campaign approved and published.");
+    router.refresh();
   }
 
-  function reject(id: string) {
-    if (!reason.trim()) return;
-    setItems((list) => list.filter((c) => c.id !== id));
+  async function confirmReject() {
+    if (!rejectId || busyId) return;
+    setBusyId(rejectId);
+    setError(null);
+    setToast(null);
+    const r = await rejectCampaign(rejectId, reason);
+    setBusyId(null);
+    if (r.error) {
+      setError(r.error);
+      return;
+    }
+    setItems((list) => list.filter((c) => c.id !== rejectId));
     setRejectId(null);
     setReason("");
-    setToast("Status updated in this list only. Server-side campaign rejection is not available here yet.");
+    setToast("Campaign rejected.");
+    router.refresh();
+  }
+
+  if (loadError) {
+    return (
+      <p className="rounded-xl border border-border bg-surface p-6 text-sm text-muted-foreground">
+        {loadError}
+      </p>
+    );
   }
 
   if (items.length === 0) {
     return (
-      <>
-        {toast && (
-          <p className="mb-4 rounded-lg bg-success-light px-4 py-3 text-sm text-success">{toast}</p>
-        )}
-        <EmptyState title="Queue empty" description="No campaigns are waiting for review in this list." />
-      </>
+      <EmptyState
+        title="Queue empty"
+        description="No campaigns are waiting for review."
+      />
     );
   }
 
   return (
     <div className="space-y-4">
       {toast && (
-        <p className="rounded-lg bg-info-light px-4 py-3 text-sm text-info">{toast}</p>
+        <p className="rounded-lg bg-success-light px-3 py-2 text-sm text-success" role="status">
+          {toast}
+        </p>
+      )}
+      {error && (
+        <p className="rounded-lg bg-error-light px-3 py-2 text-sm text-error" role="alert">
+          {error}
+        </p>
       )}
       {items.map((c) => (
         <Card key={c.id}>
-          <CardContent className="space-y-4 p-5">
-            <div className="flex flex-wrap items-start justify-between gap-3">
+          <CardContent className="space-y-3 p-5">
+            <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
-                <h2 className="font-semibold">{c.title}</h2>
-                <p className="mt-1 text-sm text-muted-foreground">{c.shortDescription}</p>
-                <div className="mt-2 flex flex-wrap gap-2 text-xs text-muted-foreground">
-                  <span>{c.organizerName}</span>
-                  <span>·</span>
-                  <span>{c.location}</span>
-                  <span>·</span>
-                  <span>Goal {formatMoney(c.goal, c.currency || "USD")}</span>
-                </div>
+                <p className="font-semibold">{c.title}</p>
+                <p className="text-sm text-muted-foreground">
+                  {c.category} ·{" "}
+                  {formatMoney(c.goal_amount, (c.currency as CurrencyCode) || "USD")} goal
+                </p>
+                <p className="mt-2 text-sm text-muted-foreground">{c.summary}</p>
               </div>
-              <Badge variant="warning">{c.status}</Badge>
             </div>
             {rejectId === c.id ? (
-              <div className="space-y-3">
+              <div className="space-y-2">
                 <Textarea
                   label="Rejection reason"
                   value={reason}
                   onChange={(e) => setReason(e.target.value)}
-                  required
                   placeholder="Explain what needs to change"
                 />
                 <div className="flex gap-2">
-                  <Button variant="danger" type="button" onClick={() => reject(c.id)}>
+                  <Button
+                    type="button"
+                    variant="danger"
+                    loading={busyId === c.id}
+                    onClick={confirmReject}
+                  >
                     Confirm reject
                   </Button>
-                  <Button variant="ghost" type="button" onClick={() => setRejectId(null)}>
+                  <Button type="button" variant="ghost" onClick={() => setRejectId(null)}>
                     Cancel
                   </Button>
                 </div>
               </div>
             ) : (
               <div className="flex flex-wrap gap-2">
-                <Button type="button" variant="success" onClick={() => approve(c.id)}>
+                <Button
+                  type="button"
+                  variant="success"
+                  loading={busyId === c.id}
+                  onClick={() => approve(c.id)}
+                >
                   Approve
                 </Button>
                 <Button type="button" variant="outline" onClick={() => setRejectId(c.id)}>

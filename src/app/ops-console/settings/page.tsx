@@ -15,13 +15,13 @@ export default function OpsSettingsPage() {
               <strong>Platform commission:</strong> 0%
             </p>
             <p>
-              <strong>Payments:</strong> Organizer-supplied links / instructions
+              <strong>Payments:</strong> Organizer-supplied links and instructions
             </p>
             <p>
-              <strong>Verification:</strong> Manual (AI assist planned — not automatic)
+              <strong>Verification:</strong> Manual review
             </p>
             <p className="text-muted-foreground">
-              This route is not linked from public navigation. It is not a security boundary by itself.
+              These values describe current platform policy. They are not editable on this screen.
             </p>
           </CardContent>
         </Card>
