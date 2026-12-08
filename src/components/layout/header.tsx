@@ -3,9 +3,10 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
-import { Menu, X, Heart, Search, User } from "lucide-react";
+import { Menu, X, Heart, Search } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { HeaderAuth } from "@/components/layout/header-auth";
 
 const nav = [
   { href: "/explore", label: "Explore" },
@@ -52,12 +53,7 @@ export function Header() {
               <Search className="h-5 w-5" />
             </Button>
           </Link>
-          <Link href="/sign-in">
-            <Button variant="outline" size="sm">
-              <User className="h-4 w-4" />
-              Sign in
-            </Button>
-          </Link>
+          <HeaderAuth />
           <Link href="/start-campaign">
             <Button size="sm">Start a campaign</Button>
           </Link>
@@ -88,11 +84,9 @@ export function Header() {
               </Link>
             ))}
             <div className="mt-3 flex flex-col gap-2 border-t border-border pt-3">
-              <Link href="/sign-in" onClick={() => setOpen(false)}>
-                <Button variant="outline" className="w-full">
-                  Sign in
-                </Button>
-              </Link>
+              <div onClick={() => setOpen(false)}>
+                <HeaderAuth mobile />
+              </div>
               <Link href="/start-campaign" onClick={() => setOpen(false)}>
                 <Button className="w-full">Start a campaign</Button>
               </Link>

@@ -100,15 +100,29 @@ export async function updatePassword(formData: FormData): Promise<AuthResult> {
   if (password.length < 8) return { error: "Password must be at least 8 characters." };
   if (password !== confirm) return { error: "Passwords do not match." };
 
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return { error: "You must be signed in (use the link from your email)." };
+  try {
+    const supabase = await createClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) {
+      return {
+        error:
+          "Your reset session is missing or has expired. Request a new password-reset email and open the link again.",
+      };
+    }
 
-  const { error } = await supabase.auth.updateUser({ password });
-  if (error) return { error: "Could not update password." };
-  return { success: true };
+    const { error } = await supabase.auth.updateUser({ password });
+    if (error) {
+      console.error("updatePassword server action", error.message);
+      return { error: "Could not update password. Please try again or request a new reset link." };
+    }
+    revalidatePath("/", "layout");
+    return { success: true, message: "Password updated successfully." };
+  } catch (e) {
+    console.error("updatePassword unexpected", e);
+    return { error: "Something went wrong while updating your password." };
+  }
 }
 
 /** Authenticated profile field updates only — never accepts role */
