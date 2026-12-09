@@ -121,6 +121,9 @@ export async function createCampaign(formData: FormData): Promise<ActionResult> 
     if (!providerName || !method || !recipientDisplayName) {
       return { error: "Payment provider, method, and recipient name are required." };
     }
+    if (!paymentLink && !instructions) {
+      return { error: "Provide a payment link or payment instructions." };
+    }
     if (paymentLink && !/^https?:\/\//i.test(paymentLink)) {
       return { error: "Payment link must start with http:// or https://." };
     }

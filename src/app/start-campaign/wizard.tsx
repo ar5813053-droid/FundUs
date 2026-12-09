@@ -18,6 +18,12 @@ import { getCurrencyMeta } from "@/data/currencies";
 import { CountrySelect } from "@/components/ui/country-select";
 import { CurrencySelect } from "@/components/ui/currency-select";
 import { cn } from "@/lib/utils";
+import {
+  validateWizardStep,
+  validateAllWizardSteps,
+  firstErrorKey,
+  type FieldErrors,
+} from "@/lib/campaign-wizard-validation";
 
 const STEPS = [
   "Eligibility",
@@ -39,6 +45,10 @@ export function CampaignWizard() {
   const [mediaFiles, setMediaFiles] = useState<File[]>([]);
   const [qrFile, setQrFile] = useState<File | null>(null);
   const [country, setCountry] = useState("");
+  const [eligibilityAccepted, setEligibilityAccepted] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+  const [maxReached, setMaxReached] = useState(0);
+  const panelRef = useRef<HTMLDivElement>(null);
   const mediaInputRef = useRef<HTMLInputElement>(null);
   const qrInputRef = useRef<HTMLInputElement>(null);
 
@@ -77,55 +87,79 @@ export function CampaignWizard() {
     [mediaFiles]
   );
 
-  function validateStep(): boolean {
-    setFieldError(null);
-    if (step === 1) {
-      if (!form.title.trim()) return fail("Enter a campaign title.");
-      if (!form.category) return fail("Select a category.");
-      if (!country) return fail("Select a country.");
-      if (!form.shortDescription.trim()) return fail("Enter a short description.");
-    }
-    if (step === 2) {
-      if (!form.story.trim()) return fail("Tell the campaign story.");
-    }
-    if (step === 3) {
-      const goal = Number(form.goal);
-      if (!form.currency) return fail("Select a currency.");
-      if (!Number.isFinite(goal) || goal <= 0) return fail("Enter a fundraising goal greater than zero.");
-    }
-    if (step === 4) {
-      if (!form.providerName.trim()) return fail("Enter a payment provider.");
-      if (!form.method.trim()) return fail("Enter a payment method.");
-      if (!form.recipientDisplayName.trim()) return fail("Enter the recipient display name.");
-      if (form.paymentLink && !/^https?:\/\//i.test(form.paymentLink)) {
-        return fail("Payment link must start with http:// or https://.");
+  function extras() {
+    return { country, eligibilityAccepted };
+  }
+
+  function focusFirstError(errors: FieldErrors) {
+    const key = firstErrorKey(errors);
+    if (!key) return;
+    requestAnimationFrame(() => {
+      const root = panelRef.current;
+      if (!root) return;
+      const el =
+        root.querySelector<HTMLElement>(`[data-field="${key}"]`) ||
+        root.querySelector<HTMLElement>(`[name="${key}"]`);
+      el?.scrollIntoView({ behavior: "smooth", block: "center" });
+      if (el && "focus" in el) {
+        try {
+          (el as HTMLElement).focus();
+        } catch {
+          /* ignore */
+        }
       }
-    }
-    if (step === 5) {
-      if (!form.beneficiaryName.trim()) return fail("Enter the beneficiary name.");
-      if (!form.organizerName.trim()) return fail("Enter the organizer name.");
+    });
+  }
+
+  function runStepValidation(targetStep: number): boolean {
+    setFieldError(null);
+    const errors = validateWizardStep(targetStep, form, extras());
+    setFieldErrors(errors);
+    if (Object.keys(errors).length > 0) {
+      const first = firstErrorKey(errors);
+      if (first && errors[first]) setFieldError(errors[first]!);
+      focusFirstError(errors);
+      return false;
     }
     return true;
   }
 
-  function fail(message: string) {
-    setFieldError(message);
-    return false;
-  }
-
   function next() {
-    if (!validateStep()) return;
-    setStep((s) => Math.min(s + 1, STEPS.length - 1));
+    if (!runStepValidation(step)) return;
+    setFieldErrors({});
+    setFieldError(null);
+    setStep((s) => {
+      const n = Math.min(s + 1, STEPS.length - 1);
+      setMaxReached((m) => Math.max(m, n));
+      return n;
+    });
   }
 
   function back() {
     setFieldError(null);
+    setFieldErrors({});
     setStep((s) => Math.max(s - 1, 0));
+  }
+
+  function goToStep(i: number) {
+    if (i < 0 || i > maxReached) return;
+    setFieldError(null);
+    setFieldErrors({});
+    setStep(i);
   }
 
   async function submit() {
     if (submitting) return;
-    if (!validateStep()) return;
+    const all = validateAllWizardSteps(form, extras());
+    if (all) {
+      setStep(all.step);
+      setFieldErrors(all.errors);
+      const first = firstErrorKey(all.errors);
+      if (first && all.errors[first]) setFieldError(all.errors[first]!);
+      focusFirstError(all.errors);
+      return;
+    }
+    setFieldErrors({});
     setSubmitting(true);
     setSubmitError(null);
     setSubmitWarnings([]);
@@ -296,11 +330,15 @@ export function CampaignWizard() {
           </div>
           <div className="mt-4 -mx-1 flex gap-1 overflow-x-auto pb-1">
             {STEPS.map((label, i) => (
-              <div
+              <button
+                type="button"
                 key={label}
+                disabled={i > maxReached}
+                onClick={() => goToStep(i)}
                 className={cn(
                   "flex min-w-[7.5rem] flex-1 flex-col items-center gap-1 rounded-lg px-1 py-1 text-center",
-                  i === step && "bg-indigo-50"
+                  i === step && "bg-indigo-50",
+                  i > maxReached && "cursor-not-allowed opacity-50"
                 )}
               >
                 <span
@@ -321,12 +359,12 @@ export function CampaignWizard() {
                 >
                   {label}
                 </span>
-              </div>
+              </button>
             ))}
           </div>
         </div>
 
-        <div className="wizard-step-panel rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-8">
+        <div ref={panelRef} className="wizard-step-panel rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-8">
           {fieldError && (
             <p className="mb-4 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">
               {fieldError}
@@ -362,6 +400,37 @@ export function CampaignWizard() {
                   </li>
                 ))}
               </ul>
+              <label
+                data-field="eligibilityAccepted"
+                className={cn(
+                  "mt-2 flex cursor-pointer items-start gap-3 rounded-xl border px-4 py-3 text-sm",
+                  fieldErrors.eligibilityAccepted
+                    ? "border-red-300 bg-red-50"
+                    : "border-slate-200 bg-white"
+                )}
+              >
+                <input
+                  type="checkbox"
+                  className="mt-1 h-4 w-4 accent-indigo-800"
+                  checked={eligibilityAccepted}
+                  onChange={(e) => {
+                    setEligibilityAccepted(e.target.checked);
+                    setFieldErrors((fe) => {
+                      const next = { ...fe };
+                      delete next.eligibilityAccepted;
+                      return next;
+                    });
+                  }}
+                />
+                <span className="text-slate-800">
+                  I confirm that the information I provide is accurate and that I understand FundUs&apos;
+                  campaign and verification requirements.
+                  <span className="ml-0.5 text-red-600">*</span>
+                </span>
+              </label>
+              {fieldErrors.eligibilityAccepted && (
+                <p className="text-xs text-red-600">{fieldErrors.eligibilityAccepted}</p>
+              )}
             </div>
           )}
 
@@ -369,18 +438,22 @@ export function CampaignWizard() {
           {step === 1 && (
             <div className="space-y-5">
               <h2 className="text-xl font-bold">Campaign basics</h2>
-              <Field label="Campaign title" required>
+              <Field label="Campaign title" required error={fieldErrors.title}>
                 <input
-                  className={inputClass}
+                  name="title"
+                  data-field="title"
+                  className={cn(inputClass, fieldErrors.title && "border-red-400")}
                   value={form.title}
                   onChange={(e) => update("title", e.target.value)}
                   maxLength={200}
                   placeholder="Clear, specific title"
                 />
               </Field>
-              <Field label="Category" required>
+              <Field label="Category" required error={fieldErrors.category}>
                 <select
-                  className={inputClass}
+                  name="category"
+                  data-field="category"
+                  className={cn(inputClass, fieldErrors.category && "border-red-400")}
                   value={form.category}
                   onChange={(e) => update("category", e.target.value)}
                 >
@@ -392,10 +465,20 @@ export function CampaignWizard() {
                   ))}
                 </select>
               </Field>
-              <CountrySelect label="Campaign country" value={country} onChange={setCountry} required />
-              <Field label="Short description" required>
+              <div data-field="country">
+                <CountrySelect
+                  label="Campaign country"
+                  value={country}
+                  onChange={setCountry}
+                  required
+                  error={fieldErrors.country}
+                />
+              </div>
+              <Field label="Short description" required error={fieldErrors.shortDescription}>
                 <textarea
-                  className={cn(inputClass, "min-h-[96px] py-3")}
+                  name="shortDescription"
+                  data-field="shortDescription"
+                  className={cn(inputClass, "min-h-[96px] py-3", fieldErrors.shortDescription && "border-red-400")}
                   value={form.shortDescription}
                   onChange={(e) => update("shortDescription", e.target.value)}
                   maxLength={500}
@@ -409,9 +492,11 @@ export function CampaignWizard() {
           {step === 2 && (
             <div className="space-y-5">
               <h2 className="text-xl font-bold">Story & media</h2>
-              <Field label="Campaign story" required>
+              <Field label="Campaign story" required error={fieldErrors.story}>
                 <textarea
-                  className={cn(inputClass, "min-h-[180px] py-3")}
+                  name="story"
+                  data-field="story"
+                  className={cn(inputClass, "min-h-[180px] py-3", fieldErrors.story && "border-red-400")}
                   value={form.story}
                   onChange={(e) => update("story", e.target.value)}
                   placeholder="Share the full story, how funds will be used, and why this matters."
@@ -472,19 +557,24 @@ export function CampaignWizard() {
           {step === 3 && (
             <div className="space-y-5">
               <h2 className="text-xl font-bold">Fundraising goal</h2>
-              <CurrencySelect
-                label="Currency"
-                value={form.currency}
-                onChange={(code) => update("currency", code)}
-                required
-              />
-              <Field label="Goal amount" required>
+              <div data-field="currency">
+                <CurrencySelect
+                  label="Currency"
+                  value={form.currency}
+                  onChange={(code) => update("currency", code)}
+                  required
+                  error={fieldErrors.currency}
+                />
+              </div>
+              <Field label="Goal amount" required error={fieldErrors.goal}>
                 <div className="relative">
                   <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm font-semibold text-indigo-800">
                     {currencyMeta?.symbol ?? form.currency}
                   </span>
                   <input
-                    className={cn(inputClass, "pl-12")}
+                    name="goal"
+                    data-field="goal"
+                    className={cn(inputClass, "pl-12", fieldErrors.goal && "border-red-400")}
                     inputMode="decimal"
                     value={form.goal}
                     onChange={(e) => update("goal", e.target.value)}
@@ -507,45 +597,56 @@ export function CampaignWizard() {
               <p className="text-sm text-slate-600">
                 Donors will use these instructions outside FundUs. Share accurate details only.
               </p>
-              <Field label="Payment provider" required>
+              <Field label="Payment provider" required error={fieldErrors.providerName}>
                 <input
-                  className={inputClass}
+                  name="providerName"
+                  data-field="providerName"
+                  className={cn(inputClass, fieldErrors.providerName && "border-red-400")}
                   value={form.providerName}
                   onChange={(e) => update("providerName", e.target.value)}
                   placeholder="e.g. Bank, UPI, PayPal link provider"
                 />
               </Field>
-              <Field label="Payment method" required>
+              <Field label="Payment method" required error={fieldErrors.method}>
                 <input
-                  className={inputClass}
+                  name="method"
+                  data-field="method"
+                  className={cn(inputClass, fieldErrors.method && "border-red-400")}
                   value={form.method}
                   onChange={(e) => update("method", e.target.value)}
                   placeholder="e.g. Bank transfer, UPI, Link"
                 />
               </Field>
-              <Field label="Recipient / account display name" required>
+              <Field label="Recipient / account display name" required error={fieldErrors.recipientDisplayName}>
                 <input
-                  className={inputClass}
+                  name="recipientDisplayName"
+                  data-field="recipientDisplayName"
+                  className={cn(inputClass, fieldErrors.recipientDisplayName && "border-red-400")}
                   value={form.recipientDisplayName}
                   onChange={(e) => update("recipientDisplayName", e.target.value)}
                 />
               </Field>
-              <Field label="Payment link (optional)">
+              <Field label="Payment link" error={fieldErrors.paymentLink}>
                 <input
-                  className={inputClass}
+                  name="paymentLink"
+                  data-field="paymentLink"
+                  className={cn(inputClass, fieldErrors.paymentLink && "border-red-400")}
                   value={form.paymentLink}
                   onChange={(e) => update("paymentLink", e.target.value)}
                   placeholder="https://"
                 />
               </Field>
-              <Field label="Payment instructions (optional)">
+              <Field label="Payment instructions" error={fieldErrors.instructions}>
                 <textarea
-                  className={cn(inputClass, "min-h-[100px] py-3")}
+                  name="instructions"
+                  data-field="instructions"
+                  className={cn(inputClass, "min-h-[100px] py-3", fieldErrors.instructions && "border-red-400")}
                   value={form.instructions}
                   onChange={(e) => update("instructions", e.target.value)}
                   placeholder="Any extra steps donors should follow"
                 />
               </Field>
+              <p className="text-xs text-slate-500">Provide at least a payment link or instructions for donors.</p>
               <div>
                 <p className="mb-2 text-sm font-medium">QR code image (optional)</p>
                 <input
@@ -595,16 +696,20 @@ export function CampaignWizard() {
                 Do not enter private residential street addresses. Public location should be a city,
                 region, or general area only.
               </div>
-              <Field label="Beneficiary name" required>
+              <Field label="Beneficiary name" required error={fieldErrors.beneficiaryName}>
                 <input
-                  className={inputClass}
+                  name="beneficiaryName"
+                  data-field="beneficiaryName"
+                  className={cn(inputClass, fieldErrors.beneficiaryName && "border-red-400")}
                   value={form.beneficiaryName}
                   onChange={(e) => update("beneficiaryName", e.target.value)}
                 />
               </Field>
-              <Field label="Organizer name" required>
+              <Field label="Organizer name" required error={fieldErrors.organizerName}>
                 <input
-                  className={inputClass}
+                  name="organizerName"
+                  data-field="organizerName"
+                  className={cn(inputClass, fieldErrors.organizerName && "border-red-400")}
                   value={form.organizerName}
                   onChange={(e) => update("organizerName", e.target.value)}
                 />
@@ -702,10 +807,12 @@ const inputClass =
 function Field({
   label,
   required,
+  error,
   children,
 }: {
   label: string;
   required?: boolean;
+  error?: string;
   children: React.ReactNode;
 }) {
   return (
@@ -715,6 +822,7 @@ function Field({
         {required && <span className="ml-0.5 text-red-600">*</span>}
       </span>
       {children}
+      {error && <span className="block text-xs text-red-600">{error}</span>}
     </label>
   );
 }
