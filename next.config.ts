@@ -2,11 +2,11 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
-  // Campaign wizard uploads images (5MB) and videos (50MB) via server actions.
-  // Next.js default body limit is ~1MB, which causes generic client-side failures.
+  // Campaign media uploads go directly to Supabase Storage from the browser.
+  // Server Actions only receive text metadata (and small form fields).
   experimental: {
     serverActions: {
-      bodySizeLimit: "55mb",
+      bodySizeLimit: "2mb",
     },
   },
   images: {

@@ -11,7 +11,13 @@ import {
   ShieldCheck,
   X,
 } from "lucide-react";
-import { createCampaign } from "@/app/actions/campaigns";
+import { attachCampaignMedia, createCampaign } from "@/app/actions/campaigns";
+import { createClient } from "@/lib/supabase/client";
+import {
+  removeStoragePaths,
+  uploadCampaignMediaFiles,
+  uploadCampaignQrFile,
+} from "@/lib/campaign-upload";
 import { CATEGORIES } from "@/data/campaigns";
 import { getCountry } from "@/data/countries";
 import { getCurrencyMeta } from "@/data/currencies";
@@ -163,8 +169,17 @@ export function CampaignWizard() {
     setSubmitting(true);
     setSubmitError(null);
     setSubmitWarnings([]);
+
+    const requestId =
+      typeof crypto !== "undefined" && "randomUUID" in crypto
+        ? crypto.randomUUID()
+        : `req-${Date.now()}`;
+
     try {
+      console.info("submission_started", { requestId });
+
       const fd = new FormData();
+      fd.set("requestId", requestId);
       fd.set("title", form.title);
       fd.set("category", form.category);
       fd.set("shortDescription", form.shortDescription);
@@ -181,38 +196,116 @@ export function CampaignWizard() {
       fd.set("paymentLink", form.paymentLink);
       fd.set("instructions", form.instructions);
       fd.set("submitForReview", "true");
-      for (const file of mediaFiles) fd.append("media", file);
-      if (qrFile) fd.set("qr", qrFile);
+      // Media is uploaded client-side to Storage — not sent through the Server Action body.
 
       const res = await createCampaign(fd);
       if (!res) {
-        setSubmitError("Could not create campaign. Please try again.");
+        setSubmitError(`Could not create campaign. Please try again. (Ref: ${requestId})`);
         return;
       }
       if (res.error) {
-        setSubmitError(res.error);
+        setSubmitError(`${res.error}${res.requestId ? ` (Ref: ${res.requestId})` : ""}`);
         return;
       }
-      if (!res.success) {
-        setSubmitError("Could not create campaign. Please try again.");
+      if (!res.success || !res.campaignId) {
+        setSubmitError(
+          `Could not create campaign. Please try again. (Ref: ${res.requestId || requestId})`
+        );
         return;
       }
-      setSubmitWarnings(res.warnings ?? []);
+
+      const campaignId = res.campaignId;
+      const warnings: string[] = [...(res.warnings ?? [])];
+
+      // Resolve authenticated user for Storage path ownership
+      let userId: string | null = null;
+      try {
+        const supabase = createClient();
+        const { data } = await supabase.auth.getUser();
+        userId = data.user?.id ?? null;
+      } catch (err) {
+        console.error("post-create getUser", err instanceof Error ? err.message : err);
+      }
+
+      if (userId && (mediaFiles.length > 0 || qrFile)) {
+        const uploadedPaths: string[] = [];
+        try {
+          if (mediaFiles.length > 0) {
+            const { media, warnings: mediaWarnings } = await uploadCampaignMediaFiles(
+              userId,
+              campaignId,
+              mediaFiles
+            );
+            warnings.push(...mediaWarnings);
+            uploadedPaths.push(...media.map((m) => m.path));
+
+            let qrPath: string | undefined;
+            if (qrFile) {
+              const qrResult = await uploadCampaignQrFile(userId, campaignId, qrFile);
+              if (qrResult.warning) warnings.push(qrResult.warning);
+              if (qrResult.path) {
+                qrPath = qrResult.path;
+                uploadedPaths.push(qrResult.path);
+              }
+            }
+
+            const attach = await attachCampaignMedia({
+              requestId,
+              campaignId,
+              media,
+              qrPath: qrPath ?? null,
+            });
+            if (attach.error) {
+              warnings.push(attach.error);
+            }
+            if (attach.warnings?.length) warnings.push(...attach.warnings);
+          } else if (qrFile) {
+            const qrResult = await uploadCampaignQrFile(userId, campaignId, qrFile);
+            if (qrResult.warning) warnings.push(qrResult.warning);
+            if (qrResult.path) {
+              uploadedPaths.push(qrResult.path);
+              const attach = await attachCampaignMedia({
+                requestId,
+                campaignId,
+                media: [],
+                qrPath: qrResult.path,
+              });
+              if (attach.error) warnings.push(attach.error);
+              if (attach.warnings?.length) warnings.push(...attach.warnings);
+            }
+          }
+        } catch (err) {
+          console.error("media attach phase", {
+            requestId,
+            message: err instanceof Error ? err.message : String(err),
+          });
+          warnings.push("Campaign was created, but some media could not be uploaded.");
+          await removeStoragePaths(uploadedPaths);
+        }
+      } else if (!userId && (mediaFiles.length > 0 || qrFile)) {
+        warnings.push("Campaign was created, but media could not be uploaded (session missing).");
+      }
+
+      setSubmitWarnings(warnings);
       setSubmitted(true);
+      console.info("submission_success", { requestId, campaignId });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       console.error("createCampaign client failure", {
+        requestId,
         name: err instanceof Error ? err.name : "unknown",
         message,
       });
       if (/body|size|large|Payload|413/i.test(message)) {
         setSubmitError(
-          "Upload is too large. Remove some media or use smaller files, then try again."
+          `Upload is too large. Remove some media or use smaller files, then try again. (Ref: ${requestId})`
         );
       } else if (/fetch|network|Failed to fetch/i.test(message)) {
-        setSubmitError("Network error while submitting. Check your connection and try again.");
+        setSubmitError(
+          `Network error while submitting. Check your connection and try again. (Ref: ${requestId})`
+        );
       } else {
-        setSubmitError("Something went wrong. Please try again.");
+        setSubmitError(`Something went wrong. Please try again. (Ref: ${requestId})`);
       }
     } finally {
       setSubmitting(false);

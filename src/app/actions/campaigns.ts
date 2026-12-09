@@ -3,14 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { slugify } from "@/lib/data/campaigns";
-import {
-  BUCKET_CAMPAIGN_MEDIA,
-  IMAGE_EXTS,
-  VIDEO_EXTS,
-  safeFileExtension,
-  sanitizeStorageSegment,
-  validateCampaignMediaFile,
-} from "@/lib/storage";
+import { BUCKET_CAMPAIGN_MEDIA, sanitizeStorageSegment } from "@/lib/storage";
 import { toDbCampaignStatus } from "@/lib/status-map";
 
 function logSupabaseError(
@@ -29,6 +22,10 @@ function logSupabaseError(
   });
 }
 
+function logStage(requestId: string, stage: string, extra?: Record<string, unknown>) {
+  console.info("createCampaign", { requestId, stage, ...extra });
+}
+
 function logUnexpected(context: string, err: unknown) {
   if (err instanceof Error) {
     console.error(context, { name: err.name, message: err.message });
@@ -37,26 +34,10 @@ function logUnexpected(context: string, err: unknown) {
   console.error(context, err);
 }
 
-/** Collect uploadable blobs from FormData (File or Blob from the Server Actions boundary). */
-function getUploadFiles(formData: FormData, key: string): File[] {
-  const out: File[] = [];
-  for (const entry of formData.getAll(key)) {
-    if (typeof entry === "string") continue;
-    // Server Actions may surface uploads as File (preferred) or Blob
-    if (typeof File !== "undefined" && entry instanceof File) {
-      if (entry.size > 0) out.push(entry);
-      continue;
-    }
-    if (entry instanceof Blob && entry.size > 0) {
-      const blob = entry as Blob;
-      out.push(
-        new File([blob], "upload.bin", {
-          type: blob.type || "application/octet-stream",
-        })
-      );
-    }
-  }
-  return out;
+function ownedPath(userId: string, path: string, campaignId: string): boolean {
+  if (!path || path.includes("..") || path.startsWith("/")) return false;
+  const prefix = `${sanitizeStorageSegment(userId)}/${sanitizeStorageSegment(campaignId)}/`;
+  return path.startsWith(prefix);
 }
 
 export type ActionResult = {
@@ -65,10 +46,25 @@ export type ActionResult = {
   campaignId?: string;
   slug?: string;
   warnings?: string[];
+  requestId?: string;
 };
 
+export type MediaAttachment = {
+  path: string;
+  mediaType: "image" | "video";
+  sortOrder: number;
+};
+
+/**
+ * Create campaign + payment method from text fields only (no file bytes).
+ * Media/QR are uploaded from the browser to Storage, then attached via attachCampaignMedia.
+ */
 export async function createCampaign(formData: FormData): Promise<ActionResult> {
+  const requestId = String(formData.get("requestId") ?? "").trim() || crypto.randomUUID();
+
   try {
+    logStage(requestId, "request_received");
+
     let supabase;
     try {
       supabase = await createClient();
@@ -76,6 +72,7 @@ export async function createCampaign(formData: FormData): Promise<ActionResult> 
       logUnexpected("createCampaign createClient", err);
       return {
         error: "Campaign service is temporarily unavailable. Please try again later.",
+        requestId,
       };
     }
 
@@ -83,10 +80,11 @@ export async function createCampaign(formData: FormData): Promise<ActionResult> 
       data: { user },
       error: userError,
     } = await supabase.auth.getUser();
-    if (userError) {
-      logSupabaseError("createCampaign getUser", userError);
+    if (userError) logSupabaseError("createCampaign getUser", userError);
+    if (!user) {
+      return { error: "Sign in required.", requestId };
     }
-    if (!user) return { error: "Sign in required." };
+    logStage(requestId, "authentication_success", { userId: user.id });
 
     const title = String(formData.get("title") ?? "").trim();
     const category = String(formData.get("category") ?? "").trim();
@@ -105,49 +103,37 @@ export async function createCampaign(formData: FormData): Promise<ActionResult> 
     const instructions = String(formData.get("instructions") ?? "").trim() || null;
     const submitForReview = formData.get("submitForReview") === "true";
 
-    if (!title || title.length > 200) return { error: "Valid title is required." };
-    if (!category) return { error: "Category is required." };
+    if (!title || title.length > 200) return { error: "Valid title is required.", requestId };
+    if (!category) return { error: "Category is required.", requestId };
     if (!shortDescription || shortDescription.length > 500) {
-      return { error: "Short description is required." };
+      return { error: "Short description is required.", requestId };
     }
-    if (!story) return { error: "Campaign story is required." };
-    if (!Number.isFinite(goal) || goal <= 0) return { error: "Goal must be greater than zero." };
-    if (!currency || currency.length < 3 || currency.length > 3) {
-      return { error: "A valid 3-letter currency code is required." };
+    if (!story) return { error: "Campaign story is required.", requestId };
+    if (!Number.isFinite(goal) || goal <= 0) {
+      return { error: "Goal must be greater than zero.", requestId };
+    }
+    if (!currency || currency.length !== 3) {
+      return { error: "A valid 3-letter currency code is required.", requestId };
     }
     if (countryCode && !/^[A-Z]{2}$/.test(countryCode)) {
-      return { error: "A valid country is required." };
+      return { error: "A valid country is required.", requestId };
     }
     if (!providerName || !method || !recipientDisplayName) {
-      return { error: "Payment provider, method, and recipient name are required." };
+      return { error: "Payment provider, method, and recipient name are required.", requestId };
     }
     if (!paymentLink && !instructions) {
-      return { error: "Provide a payment link or payment instructions." };
+      return { error: "Provide a payment link or payment instructions.", requestId };
     }
     if (paymentLink && !/^https?:\/\//i.test(paymentLink)) {
-      return { error: "Payment link must start with http:// or https://." };
-    }
-
-    const mediaFiles = getUploadFiles(formData, "media");
-    for (const file of mediaFiles) {
-      const invalid = validateCampaignMediaFile(file);
-      if (invalid) return { error: `Media "${file.name}": ${invalid}` };
-    }
-
-    const qrFiles = getUploadFiles(formData, "qr");
-    const qr = qrFiles[0] ?? null;
-    if (qr) {
-      const invalid = validateCampaignMediaFile(qr);
-      if (invalid) return { error: `QR image: ${invalid}` };
-      if (!qr.type.startsWith("image/")) return { error: "QR code must be an image." };
+      return { error: "Payment link must start with http:// or https://.", requestId };
     }
 
     const status = submitForReview ? toDbCampaignStatus("pending") : toDbCampaignStatus("draft");
     if (submitForReview && status !== "pending_review") {
-      return { error: "Internal status mapping error." };
+      return { error: "Internal status mapping error.", requestId };
     }
     if (!submitForReview && status !== "draft") {
-      return { error: "Internal status mapping error." };
+      return { error: "Internal status mapping error.", requestId };
     }
 
     const baseSlug = slugify(title);
@@ -174,12 +160,13 @@ export async function createCampaign(formData: FormData): Promise<ActionResult> 
 
     if (error || !campaign) {
       logSupabaseError("createCampaign insert", error);
-      return { error: "Could not create campaign. Please try again." };
+      logStage(requestId, "campaign_insert_failure");
+      return { error: "Could not create campaign. Please try again.", requestId };
     }
 
     const campaignId = (campaign as { id: string; slug: string }).id;
     const campaignSlug = (campaign as { id: string; slug: string }).slug;
-    const warnings: string[] = [];
+    logStage(requestId, "campaign_insert_success", { campaignId });
 
     const { error: payErr } = await supabase.from("campaign_payment_methods").insert({
       campaign_id: campaignId,
@@ -193,91 +180,20 @@ export async function createCampaign(formData: FormData): Promise<ActionResult> 
 
     if (payErr) {
       logSupabaseError("createCampaign payment_methods insert", payErr);
+      logStage(requestId, "payment_insert_failure");
       const { error: rollbackErr } = await supabase
         .from("campaigns")
         .delete()
         .eq("id", campaignId)
         .eq("creator_id", user.id);
-      if (rollbackErr) {
-        logSupabaseError("createCampaign rollback delete", rollbackErr);
-      }
+      if (rollbackErr) logSupabaseError("createCampaign rollback delete", rollbackErr);
       return {
         error: "Campaign was not saved because payment method setup failed. Please try again.",
+        requestId,
       };
     }
 
-    let order = 0;
-    for (const file of mediaFiles) {
-      const allowed = file.type.startsWith("video/") ? VIDEO_EXTS : IMAGE_EXTS;
-      const ext = safeFileExtension(file.name, allowed);
-      if (!ext) {
-        warnings.push(`Skipped media ${file.name}: bad extension`);
-        continue;
-      }
-      const path = `${sanitizeStorageSegment(user.id)}/${sanitizeStorageSegment(campaignId)}/${order}-${Date.now()}.${ext}`;
-      try {
-        const { error: upErr } = await supabase.storage.from(BUCKET_CAMPAIGN_MEDIA).upload(path, file, {
-          upsert: false,
-          contentType: file.type || undefined,
-        });
-        if (upErr) {
-          logSupabaseError(`createCampaign media upload ${file.name}`, upErr);
-          warnings.push(`Media upload failed for ${file.name}`);
-          continue;
-        }
-      } catch (err) {
-        logUnexpected(`createCampaign media upload throw ${file.name}`, err);
-        warnings.push(`Media upload failed for ${file.name}`);
-        continue;
-      }
-
-      const { error: mediaRowErr } = await supabase.from("campaign_media").insert({
-        campaign_id: campaignId,
-        media_type: file.type.startsWith("video/") ? "video" : "image",
-        storage_path: path,
-        sort_order: order,
-      });
-      if (mediaRowErr) {
-        logSupabaseError(`createCampaign media row ${file.name}`, mediaRowErr);
-        await supabase.storage.from(BUCKET_CAMPAIGN_MEDIA).remove([path]);
-        warnings.push(`Media record failed for ${file.name}`);
-        continue;
-      }
-      order += 1;
-    }
-
-    if (qr) {
-      const ext = safeFileExtension(qr.name, IMAGE_EXTS) ?? "png";
-      const path = `${sanitizeStorageSegment(user.id)}/${sanitizeStorageSegment(campaignId)}/qr-${Date.now()}.${ext}`;
-      try {
-        const { error: qrErr } = await supabase.storage.from(BUCKET_CAMPAIGN_MEDIA).upload(path, qr, {
-          contentType: qr.type || "image/png",
-        });
-        if (qrErr) {
-          logSupabaseError("createCampaign QR upload", qrErr);
-          warnings.push("QR code upload failed");
-        } else {
-          const { error: qrUpdateErr } = await supabase
-            .from("campaign_payment_methods")
-            .update({ qr_storage_path: path })
-            .eq("campaign_id", campaignId);
-          if (qrUpdateErr) {
-            logSupabaseError("createCampaign QR attach", qrUpdateErr);
-            warnings.push("QR uploaded but could not attach to payment method");
-          }
-        }
-      } catch (err) {
-        logUnexpected("createCampaign QR upload throw", err);
-        warnings.push("QR code upload failed");
-      }
-    }
-
-    if (mediaFiles.length > 0 && order === 0) {
-      warnings.push(
-        ...(warnings.length ? [] : ["All media uploads failed"]),
-        "Campaign was created with payment details, but no media was attached. You can add media later or contact support."
-      );
-    }
+    logStage(requestId, "payment_insert_success");
 
     try {
       revalidatePath("/explore");
@@ -287,14 +203,111 @@ export async function createCampaign(formData: FormData): Promise<ActionResult> 
       logUnexpected("createCampaign revalidatePath", err);
     }
 
+    logStage(requestId, "submission_success");
+    return {
+      success: true,
+      campaignId,
+      slug: campaignSlug,
+      requestId,
+    };
+  } catch (err) {
+    logUnexpected("createCampaign top-level", err);
+    logStage(requestId, "submission_failure");
+    return { error: "Could not create campaign. Please try again.", requestId };
+  }
+}
+
+/**
+ * Attach pre-uploaded Storage objects to a campaign owned by the current user.
+ * Paths must live under `{userId}/{campaignId}/`.
+ */
+export async function attachCampaignMedia(input: {
+  requestId?: string;
+  campaignId: string;
+  media: MediaAttachment[];
+  qrPath?: string | null;
+}): Promise<ActionResult> {
+  const requestId = input.requestId?.trim() || crypto.randomUUID();
+  const warnings: string[] = [];
+
+  try {
+    const supabase = await createClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) return { error: "Sign in required.", requestId };
+
+    const campaignId = String(input.campaignId || "").trim();
+    if (!campaignId) return { error: "Invalid campaign.", requestId };
+
+    const { data: owned, error: ownErr } = await supabase
+      .from("campaigns")
+      .select("id, slug")
+      .eq("id", campaignId)
+      .eq("creator_id", user.id)
+      .maybeSingle();
+
+    if (ownErr || !owned) {
+      logSupabaseError("attachCampaignMedia ownership", ownErr);
+      return { error: "Campaign not found.", requestId };
+    }
+
+    const campaignSlug = (owned as { slug: string }).slug;
+    const validMedia = (input.media ?? []).filter((m) =>
+      ownedPath(user.id, m.path, campaignId)
+    );
+
+    if (validMedia.length !== (input.media ?? []).length) {
+      warnings.push("Some media paths were rejected for security reasons.");
+    }
+
+    for (const m of validMedia) {
+      const { error } = await supabase.from("campaign_media").insert({
+        campaign_id: campaignId,
+        media_type: m.mediaType === "video" ? "video" : "image",
+        storage_path: m.path,
+        sort_order: m.sortOrder,
+      });
+      if (error) {
+        logSupabaseError("attachCampaignMedia insert", error);
+        warnings.push("A media file could not be linked to the campaign.");
+        await supabase.storage.from(BUCKET_CAMPAIGN_MEDIA).remove([m.path]);
+      }
+    }
+
+    const qrPath = input.qrPath?.trim() || null;
+    if (qrPath) {
+      if (!ownedPath(user.id, qrPath, campaignId)) {
+        warnings.push("QR path was rejected for security reasons.");
+      } else {
+        const { error: qrUpdateErr } = await supabase
+          .from("campaign_payment_methods")
+          .update({ qr_storage_path: qrPath })
+          .eq("campaign_id", campaignId);
+        if (qrUpdateErr) {
+          logSupabaseError("attachCampaignMedia QR", qrUpdateErr);
+          warnings.push("QR uploaded but could not attach to payment method.");
+        }
+      }
+    }
+
+    try {
+      revalidatePath("/explore");
+      revalidatePath("/account");
+      revalidatePath(`/campaigns/${campaignSlug}`);
+    } catch (err) {
+      logUnexpected("attachCampaignMedia revalidatePath", err);
+    }
+
     return {
       success: true,
       campaignId,
       slug: campaignSlug,
       warnings: warnings.length ? warnings : undefined,
+      requestId,
     };
   } catch (err) {
-    logUnexpected("createCampaign top-level", err);
-    return { error: "Could not create campaign. Please try again." };
+    logUnexpected("attachCampaignMedia top-level", err);
+    return { error: "Could not attach media to the campaign.", requestId };
   }
 }
