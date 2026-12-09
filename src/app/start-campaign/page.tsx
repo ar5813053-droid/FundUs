@@ -3,7 +3,7 @@ import { CampaignWizard } from "./wizard";
 
 export const metadata: Metadata = {
   title: "Start a campaign",
-  description: "Submit a campaign for manual review on FundUs.",
+  description: "Create a FundUs campaign for review. 0% platform commission.",
 };
 
 export default function StartCampaignPage() {

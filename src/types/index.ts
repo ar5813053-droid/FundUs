@@ -9,7 +9,8 @@ export type CampaignCategory =
   | "memorial"
   | "other";
 
-export type CurrencyCode = "INR" | "USD" | "GBP" | "EUR" | "CAD" | "AUD" | "JPY" | "AED";
+/** ISO 4217 currency code (e.g. USD, INR). Stored as text in the database. */
+export type CurrencyCode = string;
 
 export type DonationStatus = "pending" | "verified" | "rejected";
 
