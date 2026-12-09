@@ -151,6 +151,10 @@ export function CampaignWizard() {
       if (qrFile) fd.set("qr", qrFile);
 
       const res = await createCampaign(fd);
+      if (!res) {
+        setSubmitError("Could not create campaign. Please try again.");
+        return;
+      }
       if (res.error) {
         setSubmitError(res.error);
         return;
@@ -161,8 +165,21 @@ export function CampaignWizard() {
       }
       setSubmitWarnings(res.warnings ?? []);
       setSubmitted(true);
-    } catch {
-      setSubmitError("Something went wrong. Please try again.");
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      console.error("createCampaign client failure", {
+        name: err instanceof Error ? err.name : "unknown",
+        message,
+      });
+      if (/body|size|large|Payload|413/i.test(message)) {
+        setSubmitError(
+          "Upload is too large. Remove some media or use smaller files, then try again."
+        );
+      } else if (/fetch|network|Failed to fetch/i.test(message)) {
+        setSubmitError("Network error while submitting. Check your connection and try again.");
+      } else {
+        setSubmitError("Something went wrong. Please try again.");
+      }
     } finally {
       setSubmitting(false);
     }
