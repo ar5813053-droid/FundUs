@@ -140,7 +140,9 @@ export async function updateCampaign(formData: FormData): Promise<UpdateCampaign
     const instructions = String(formData.get("instructions") ?? "").trim() || null;
     const resubmitForReview = formData.get("resubmitForReview") === "true";
     const newMediaPathsRaw = String(formData.get("newMediaPaths") ?? "").trim();
-    const qrPathRaw = String(formData.get("qrPath") ?? "").trim() || null;
+    const qrPathRaw = String(formData.get("qrPath") ?? formData.get("newQrPath") ?? "").trim() || null;
+    // Only paths uploaded during THIS request may be deleted on failure.
+    const qrUploadedThisRequest = formData.get("qrUploadedThisRequest") === "true";
 
     if (!title || title.length > 200) return { error: "Valid title is required." };
     if (!category || !CATEGORY_IDS.has(category)) {
@@ -188,8 +190,10 @@ export async function updateCampaign(formData: FormData): Promise<UpdateCampaign
       qrPathRaw && isOwnedCampaignMediaPath(user.id, campaignId, qrPathRaw)
         ? qrPathRaw
         : null;
-    if (qrPathRaw && !qrPath) {
-      return { error: "Invalid QR media path." };
+    if (qrUploadedThisRequest) {
+      if (!qrPathRaw || !qrPath) {
+        return { error: "Invalid QR media path." };
+      }
     }
 
     const newPaths = parseNewMediaPaths(newMediaPathsRaw);
@@ -221,15 +225,19 @@ export async function updateCampaign(formData: FormData): Promise<UpdateCampaign
         p_recipient_name: recipientDisplayName,
         p_payment_link: paymentLink,
         p_payment_instructions: instructions,
-        p_qr_storage_path: qrPath,
+        p_qr_storage_path: qrUploadedThisRequest ? qrPath : null,
       }
     );
 
     let finalStatus = nextStatus;
     let finalSlug = row.slug;
 
+    // Media from newMediaPaths JSON is always request-scoped (uploaded just before this action).
+    // QR is only request-scoped when the client sets qrUploadedThisRequest=true.
     const newUploadPaths = newPaths.map((m) => m.path);
-    if (qrPath) newUploadPaths.push(qrPath);
+    if (qrPath && qrUploadedThisRequest) {
+      newUploadPaths.push(qrPath);
+    }
 
     if (rpcErr) {
       // No sequential payment→campaign fallback: that caused split writes under races.

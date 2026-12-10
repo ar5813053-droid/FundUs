@@ -97,7 +97,7 @@ export function CampaignEditForm({
     try {
       const newMedia: Array<{ path: string; mediaType: "image" | "video"; sortOrder: number }> =
         [];
-      let qrPath: string | undefined;
+      let newQrPath: string | undefined;
 
       if (mediaFiles.length > 0) {
         const { media, warnings } = await uploadCampaignMediaFiles(
@@ -112,6 +112,7 @@ export function CampaignEditForm({
           return;
         }
       }
+      // newQrPath is set only when a file is uploaded in this save request.
       if (qrFile) {
         const qr = await uploadCampaignQrFile(userId, campaign.id, qrFile);
         if (qr.warning && !qr.path) {
@@ -119,7 +120,7 @@ export function CampaignEditForm({
           setSaving(false);
           return;
         }
-        qrPath = qr.path;
+        newQrPath = qr.path;
       }
 
       const fd = new FormData();
@@ -140,7 +141,11 @@ export function CampaignEditForm({
       fd.set("instructions", form.instructions);
       fd.set("resubmitForReview", resubmit ? "true" : "false");
       if (newMedia.length) fd.set("newMediaPaths", JSON.stringify(newMedia));
-      if (qrPath) fd.set("qrPath", qrPath);
+      if (newQrPath) {
+        fd.set("newQrPath", newQrPath);
+        fd.set("qrPath", newQrPath); // backward-compatible alias
+        fd.set("qrUploadedThisRequest", "true");
+      }
 
       const res = await updateCampaign(fd);
       if (res.error && !res.success) {
