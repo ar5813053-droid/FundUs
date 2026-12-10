@@ -17,6 +17,8 @@ export type UpdateCampaignResult = {
   error?: string;
   success?: boolean;
   status?: string;
+  /** Present when the campaign saved but a non-fatal step failed */
+  warning?: string;
 };
 
 const UUID_RE =
@@ -49,6 +51,8 @@ function parseNewMediaPaths(raw: string): MediaPathPayload[] {
 }
 
 export async function updateCampaign(formData: FormData): Promise<UpdateCampaignResult> {
+  const uploadedThisRequest: string[] = [];
+
   try {
     const supabase = await createClient();
     const {
@@ -83,16 +87,15 @@ export async function updateCampaign(formData: FormData): Promise<UpdateCampaign
       creator_id: string;
     };
 
-    // Defense in depth: never accept a mismatched creator from the client
     if (row.creator_id !== user.id) {
       return { error: "Campaign not found." };
     }
 
-    const currentStatus = row.status;
-    if (!canCreatorEditCampaign(currentStatus)) {
+    const expectedStatus = row.status;
+    if (!canCreatorEditCampaign(expectedStatus)) {
       return {
         error:
-          currentStatus === "paused"
+          expectedStatus === "paused"
             ? "This campaign is suspended and cannot be edited."
             : "This campaign cannot be edited in its current status.",
       };
@@ -153,44 +156,38 @@ export async function updateCampaign(formData: FormData): Promise<UpdateCampaign
       return { error: "Payment instructions are too long." };
     }
 
-    // Status transitions: never auto-publish; pending stays pending unless admin changes it
-    const nextStatus = statusAfterCreatorEdit(currentStatus, resubmitForReview);
-    if (nextStatus === "published" && currentStatus !== "published") {
+    const nextStatus = statusAfterCreatorEdit(expectedStatus, resubmitForReview);
+    if (nextStatus === "published" && expectedStatus !== "published") {
       return { error: "Campaigns cannot be published directly. Submit for review instead." };
     }
-
-    const { error: updErr } = await supabase
-      .from("campaigns")
-      .update({
-        title,
-        summary: shortDescription,
-        description: story,
-        category,
-        goal_amount: goal,
-        currency,
-        country_code: countryCode || null,
-        location,
-        beneficiary_name: beneficiaryName,
-        status: nextStatus,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", campaignId)
-      .eq("creator_id", user.id);
-
-    if (updErr) {
-      console.error("updateCampaign", updErr.message);
-      return { error: "Could not save campaign changes." };
-    }
-
-    const { data: payRows } = await supabase
-      .from("campaign_payment_methods")
-      .select("id, is_active")
-      .eq("campaign_id", campaignId);
 
     const qrPath =
       qrPathRaw && isOwnedCampaignMediaPath(user.id, campaignId, qrPathRaw)
         ? qrPathRaw
         : null;
+    if (qrPathRaw && !qrPath) {
+      return { error: "Invalid QR media path." };
+    }
+
+    const newPaths = parseNewMediaPaths(newMediaPathsRaw);
+    for (const m of newPaths) {
+      if (!isOwnedCampaignMediaPath(user.id, campaignId, m.path)) {
+        return { error: "Invalid media path." };
+      }
+      uploadedThisRequest.push(m.path);
+    }
+
+    // Payment methods first so a failed payment write does not leave a partially
+    // updated campaign row when the campaign update is skipped on conflict.
+    const { data: payRows, error: payLoadErr } = await supabase
+      .from("campaign_payment_methods")
+      .select("id, is_active")
+      .eq("campaign_id", campaignId);
+
+    if (payLoadErr) {
+      console.error("updateCampaign payment load", payLoadErr.message);
+      return { error: "Could not load payment details." };
+    }
 
     const active = (payRows ?? []).find((p: { is_active?: boolean }) => p.is_active !== false);
     if (active) {
@@ -208,7 +205,7 @@ export async function updateCampaign(formData: FormData): Promise<UpdateCampaign
         .eq("campaign_id", campaignId);
       if (payErr) {
         console.error("updateCampaign payment", payErr.message);
-        return { error: "Campaign saved but payment details could not be updated." };
+        return { error: "Could not update payment details. Campaign was not changed." };
       }
     } else {
       const { error: payIns } = await supabase.from("campaign_payment_methods").insert({
@@ -223,11 +220,49 @@ export async function updateCampaign(formData: FormData): Promise<UpdateCampaign
       });
       if (payIns) {
         console.error("updateCampaign payment insert", payIns.message);
-        return { error: "Campaign saved but payment details could not be added." };
+        return { error: "Could not save payment details. Campaign was not changed." };
       }
     }
 
-    const newPaths = parseNewMediaPaths(newMediaPathsRaw);
+    // Atomic optimistic lock: only update if status is still the one we authorized.
+    const { data: updated, error: updErr } = await supabase
+      .from("campaigns")
+      .update({
+        title,
+        summary: shortDescription,
+        description: story,
+        category,
+        goal_amount: goal,
+        currency,
+        country_code: countryCode || null,
+        location,
+        beneficiary_name: beneficiaryName,
+        status: nextStatus,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", campaignId)
+      .eq("creator_id", user.id)
+      .eq("status", expectedStatus)
+      .select("id, status")
+      .maybeSingle();
+
+    if (updErr) {
+      console.error("updateCampaign", updErr.message);
+      // Trigger may reject forbidden status transitions
+      if (/publish|administrator|creator_id|suspended|completed/i.test(updErr.message)) {
+        return { error: "This change is not allowed for your account." };
+      }
+      return { error: "Could not save campaign changes." };
+    }
+
+    if (!updated) {
+      return {
+        error:
+          "This campaign was updated by a moderator while you were editing. Refresh the page and try again.",
+      };
+    }
+
+    // Media metadata (new uploads only). Existing media is never deleted here.
     const { data: existingMedia } = await supabase
       .from("campaign_media")
       .select("sort_order")
@@ -240,10 +275,8 @@ export async function updateCampaign(formData: FormData): Promise<UpdateCampaign
         ? Number((existingMedia[0] as { sort_order: number }).sort_order) + 1
         : 0;
 
+    let mediaFailures = 0;
     for (const m of newPaths) {
-      if (!isOwnedCampaignMediaPath(user.id, campaignId, m.path)) {
-        continue;
-      }
       const { error: mediaErr } = await supabase.from("campaign_media").insert({
         campaign_id: campaignId,
         media_type: m.mediaType,
@@ -252,6 +285,7 @@ export async function updateCampaign(formData: FormData): Promise<UpdateCampaign
       });
       if (mediaErr) {
         console.error("updateCampaign media", mediaErr.message);
+        mediaFailures += 1;
         await supabase.storage.from(BUCKET_CAMPAIGN_MEDIA).remove([m.path]);
       } else {
         nextOrder += 1;
@@ -265,7 +299,19 @@ export async function updateCampaign(formData: FormData): Promise<UpdateCampaign
     revalidatePath("/explore");
     revalidatePath("/account");
 
-    return { success: true, status: nextStatus };
+    if (mediaFailures > 0) {
+      return {
+        success: true,
+        status: (updated as { status: string }).status,
+        warning:
+          "Campaign details were saved, but some new media could not be linked. You can retry uploading media.",
+      };
+    }
+
+    return {
+      success: true,
+      status: (updated as { status: string }).status,
+    };
   } catch (err) {
     console.error("updateCampaign top-level", err instanceof Error ? err.message : err);
     return { error: "Could not save campaign changes." };

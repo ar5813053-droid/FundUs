@@ -143,14 +143,18 @@ export function CampaignEditForm({
       if (qrPath) fd.set("qrPath", qrPath);
 
       const res = await updateCampaign(fd);
-      if (res.error) {
+      if (res.error && !res.success) {
         setError(res.error);
         return;
+      }
+      if (res.error && res.success) {
+        // Should not happen; prefer warning field
+        setSuccess(res.error);
       }
       setDirty(false);
       setMediaFiles([]);
       setQrFile(null);
-      setSuccess("Changes saved.");
+      setSuccess(res.warning ? res.warning : "Changes saved.");
       router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save changes.");

@@ -13,7 +13,7 @@
     "test:env": "node scripts/test-env.mjs",
     "test:mapping": "node --import tsx scripts/test-mapping.ts",
     "test": "npm run test:env && npm run test:mapping && npm run test:status",
-    "test:status": "node scripts/test-status-map.mjs"
+    "test:status": "node --import tsx scripts/test-status-map.ts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.5.2",
