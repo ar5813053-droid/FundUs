@@ -9,6 +9,7 @@ import {
 import type { DbCampaignStatus } from "@/types/database";
 import {
   BUCKET_CAMPAIGN_MEDIA,
+  filterOwnedMediaPathsForCleanup,
   isOwnedCampaignMediaPath,
 } from "@/lib/storage";
 import { CATEGORIES } from "@/data/campaigns";
@@ -37,6 +38,21 @@ type RpcResult = {
   campaign_id?: string;
   current_status?: string;
 };
+
+
+async function cleanupNewUploads(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  userId: string,
+  campaignId: string,
+  paths: string[]
+) {
+  const safe = filterOwnedMediaPathsForCleanup(userId, campaignId, paths);
+  if (!safe.length) return;
+  const { error } = await supabase.storage.from(BUCKET_CAMPAIGN_MEDIA).remove(safe);
+  if (error) {
+    console.error("cleanupNewUploads", error.message, { count: safe.length });
+  }
+}
 
 function parseNewMediaPaths(raw: string): MediaPathPayload[] {
   if (!raw) return [];
@@ -184,7 +200,7 @@ export async function updateCampaign(formData: FormData): Promise<UpdateCampaign
     }
 
     // Atomic campaign + payment update (single DB transaction via RPC).
-    // Falls back to sequential updates only if the RPC is not yet deployed.
+    // Does not fall back to sequential writes if the RPC is missing (avoids split payment/campaign updates).
     const { data: rpcData, error: rpcErr } = await supabase.rpc(
       "creator_update_campaign_and_payment",
       {
@@ -212,8 +228,12 @@ export async function updateCampaign(formData: FormData): Promise<UpdateCampaign
     let finalStatus = nextStatus;
     let finalSlug = row.slug;
 
+    const newUploadPaths = newPaths.map((m) => m.path);
+    if (qrPath) newUploadPaths.push(qrPath);
+
     if (rpcErr) {
-      // RPC missing or schema mismatch — do not silently partial-write payment first.
+      // No sequential payment→campaign fallback: that caused split writes under races.
+      await cleanupNewUploads(supabase, user.id, campaignId, newUploadPaths);
       if (
         /function .* does not exist|Could not find the function/i.test(rpcErr.message) ||
         rpcErr.code === "PGRST202"
@@ -236,6 +256,7 @@ export async function updateCampaign(formData: FormData): Promise<UpdateCampaign
 
     const result = (rpcData ?? {}) as RpcResult;
     if (!result.ok) {
+      await cleanupNewUploads(supabase, user.id, campaignId, newUploadPaths);
       return {
         error: result.message || "Could not save campaign changes.",
       };

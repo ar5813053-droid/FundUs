@@ -81,9 +81,23 @@ export function publicMediaUrl(path: string): string {
 }
 
 export function isOwnedCampaignMediaPath(userId: string, campaignId: string, path: string): boolean {
-  if (!path || path.includes("..") || path.startsWith("/")) return false;
+  if (!path || path.includes("..") || path.startsWith("/") || path.endsWith("/")) return false;
   const prefix = `${sanitizeStorageSegment(userId)}/${sanitizeStorageSegment(campaignId)}/`;
-  return path.startsWith(prefix);
+  if (!path.startsWith(prefix)) return false;
+  const rest = path.slice(prefix.length);
+  // Require a non-empty single-segment filename (no nested traversal)
+  if (!rest || rest.includes("/")) return false;
+  return true;
+}
+
+/** Paths uploaded in this request that are safe to remove on failure. */
+export function filterOwnedMediaPathsForCleanup(
+  userId: string,
+  campaignId: string,
+  paths: string[]
+): string[] {
+  const unique = Array.from(new Set(paths.map((p) => p.trim()).filter(Boolean)));
+  return unique.filter((p) => isOwnedCampaignMediaPath(userId, campaignId, p));
 }
 
 export { IMAGE_EXTS, RECEIPT_EXTS, VIDEO_EXTS, IMAGE_TYPES, VIDEO_TYPES };

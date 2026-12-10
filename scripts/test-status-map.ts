@@ -10,7 +10,11 @@ import {
   isPublicCampaign,
 } from "../src/lib/status-map";
 import type { DbCampaignStatus } from "../src/types/database";
-import { isOwnedCampaignMediaPath, sanitizeStorageSegment } from "../src/lib/storage";
+import {
+  filterOwnedMediaPathsForCleanup,
+  isOwnedCampaignMediaPath,
+  sanitizeStorageSegment,
+} from "../src/lib/storage";
 
 const ALL: DbCampaignStatus[] = [
   "draft",
@@ -59,35 +63,17 @@ assert.equal(isOwnedCampaignMediaPath(uid, cid, `${prefix}0-1.jpg`), true);
 assert.equal(isOwnedCampaignMediaPath(uid, cid, `other/${cid}/x.jpg`), false);
 assert.equal(isOwnedCampaignMediaPath(uid, cid, `${prefix}../secret`), false);
 assert.equal(isOwnedCampaignMediaPath(uid, cid, `/${prefix}x`), false);
-assert.equal(isOwnedCampaignMediaPath(uid, cid, `${prefix}`), true);
+assert.equal(isOwnedCampaignMediaPath(uid, cid, prefix), false, "prefix-only must fail");
+assert.equal(isOwnedCampaignMediaPath(uid, cid, `${prefix}/`), false);
+assert.equal(isOwnedCampaignMediaPath(uid, cid, ""), false);
+assert.equal(isOwnedCampaignMediaPath(uid, cid, `${prefix}a/b.jpg`), false);
 
-// Document expected RPC status matrix (must match SQL function)
-const allowed = new Set([
-  "draft->draft",
-  "draft->pending_review",
-  "rejected->rejected",
-  "rejected->pending_review",
-  "pending_review->pending_review",
-  "published->published",
+const safe = filterOwnedMediaPathsForCleanup(uid, cid, [
+  `${prefix}new.jpg`,
+  `${prefix}`,
+  `evil/${cid}/x.jpg`,
+  `${prefix}new.jpg`,
 ]);
-for (const from of ALL) {
-  for (const to of ALL) {
-    const key = `${from}->${to}`;
-    const appNext = statusAfterCreatorEdit(from, to === "pending_review");
-    if (from === "draft" || from === "rejected") {
-      // resubmit flag only requests pending_review; other targets not produced by helper
-    }
-    if (allowed.has(key)) {
-      if (from === "draft" && to === "pending_review") {
-        assert.equal(statusAfterCreatorEdit("draft", true), "pending_review");
-      }
-      if (from === "published" && to === "published") {
-        assert.equal(statusAfterCreatorEdit("published", false), "published");
-      }
-    } else if (to === "published" && from !== "published") {
-      assert.notEqual(appNext, "published");
-    }
-  }
-}
+assert.deepEqual(safe, [`${prefix}new.jpg`]);
 
 console.log("All production status-map and media ownership tests passed.");

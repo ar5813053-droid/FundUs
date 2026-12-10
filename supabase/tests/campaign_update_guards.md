@@ -21,3 +21,14 @@
 
 ## RLS note
 Repo migrations only define `campaigns_insert_own`. Production SELECT/UPDATE/DELETE policies were not verified in CI. Confirm creators cannot UPDATE `status` to `published` via direct client if trigger is not yet applied.
+
+## Trigger role matrix (auth.role())
+
+| Context | auth.role() | auth.uid() | Status change to published |
+|---------|-------------|------------|----------------------------|
+| Anon key, logged out | anon | null | **Denied** |
+| Authenticated creator | authenticated | user uuid | **Denied** (unless already published keep) |
+| Authenticated admin | authenticated | admin uuid | **Allowed** |
+| Service role key | service_role | null | **Allowed** (backend only) |
+
+Null UID alone must never grant the service_role exemption.

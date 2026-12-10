@@ -4,8 +4,8 @@
 -- Does not modify production until explicitly executed.
 --
 -- Role model: public.profiles.role = 'admin' (never JWT user_metadata).
--- service_role requests typically have auth.uid() IS NULL; those are treated
--- as backend/system and are not restricted by creator rules (use carefully).
+-- Backend exemption requires auth.role() = 'service_role' (never null UID alone;
+-- anon also has null UID).
 -- ---------------------------------------------------------------------------
 
 -- 1) BEFORE UPDATE trigger: block forbidden status / creator_id mutations
@@ -17,18 +17,26 @@ set search_path = ''
 as $$
 declare
   caller_is_admin boolean := false;
+  jwt_role text := coalesce(auth.role(), '');
   caller uuid := auth.uid();
 begin
   -- Immutable ownership for every context (including admin UI).
-  -- Backend data fixes must use a controlled migration, not ad-hoc client updates.
   if new.creator_id is distinct from old.creator_id then
     raise exception 'campaign creator_id cannot be changed'
       using errcode = '42501';
   end if;
 
-  -- Backend / service_role (no JWT user): allow status changes for ops scripts.
-  -- Application admin moderation uses an authenticated admin session instead.
-  if caller is null then
+  -- Trusted backend only: explicit JWT role, never "null UID" (anon also has null UID).
+  if jwt_role = 'service_role' then
+    return new;
+  end if;
+
+  -- Fail closed for anonymous / missing identity
+  if jwt_role = 'anon' or caller is null then
+    if new.status is distinct from old.status then
+      raise exception 'anonymous campaign status changes are not allowed'
+        using errcode = '42501';
+    end if;
     return new;
   end if;
 
@@ -201,7 +209,7 @@ begin
     return jsonb_build_object('ok', false, 'code', 'invalid', 'message', 'Provide a payment link or payment instructions.');
   end if;
 
-  -- QR path must be under the caller's campaign folder (matches app sanitizeStorageSegment)
+  -- QR path must be under the caller's campaign folder with a non-empty filename
   if p_qr_storage_path is not null and length(trim(p_qr_storage_path)) > 0 then
     if position('..' in p_qr_storage_path) > 0 or left(trim(p_qr_storage_path), 1) = '/' then
       return jsonb_build_object('ok', false, 'code', 'invalid', 'message', 'Invalid QR media path.');
@@ -220,6 +228,16 @@ begin
          || regexp_replace(p_campaign_id::text, '[^a-zA-Z0-9_]', '', 'g')
          || '/'
        ) then
+      return jsonb_build_object('ok', false, 'code', 'invalid', 'message', 'Invalid QR media path.');
+    end if;
+    -- Reject folder prefix alone (no filename)
+    if length(trim(p_qr_storage_path)) <= length(
+         regexp_replace(v_uid::text, '[^a-zA-Z0-9_]', '', 'g')
+         || '/'
+         || regexp_replace(p_campaign_id::text, '[^a-zA-Z0-9_]', '', 'g')
+         || '/'
+       )
+       or right(trim(p_qr_storage_path), 1) = '/' then
       return jsonb_build_object('ok', false, 'code', 'invalid', 'message', 'Invalid QR media path.');
     end if;
   end if;
