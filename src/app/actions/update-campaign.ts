@@ -17,7 +17,6 @@ export type UpdateCampaignResult = {
   error?: string;
   success?: boolean;
   status?: string;
-  /** Present when the campaign saved but a non-fatal step failed */
   warning?: string;
 };
 
@@ -28,6 +27,16 @@ const MAX_NEW_MEDIA = 8;
 const CATEGORY_IDS = new Set<string>(CATEGORIES.map((c) => c.id));
 
 type MediaPathPayload = { path: string; mediaType: "image" | "video" };
+
+type RpcResult = {
+  ok?: boolean;
+  code?: string;
+  message?: string;
+  status?: string;
+  slug?: string;
+  campaign_id?: string;
+  current_status?: string;
+};
 
 function parseNewMediaPaths(raw: string): MediaPathPayload[] {
   if (!raw) return [];
@@ -51,8 +60,6 @@ function parseNewMediaPaths(raw: string): MediaPathPayload[] {
 }
 
 export async function updateCampaign(formData: FormData): Promise<UpdateCampaignResult> {
-  const uploadedThisRequest: string[] = [];
-
   try {
     const supabase = await createClient();
     const {
@@ -174,95 +181,69 @@ export async function updateCampaign(formData: FormData): Promise<UpdateCampaign
       if (!isOwnedCampaignMediaPath(user.id, campaignId, m.path)) {
         return { error: "Invalid media path." };
       }
-      uploadedThisRequest.push(m.path);
     }
 
-    // Payment methods first so a failed payment write does not leave a partially
-    // updated campaign row when the campaign update is skipped on conflict.
-    const { data: payRows, error: payLoadErr } = await supabase
-      .from("campaign_payment_methods")
-      .select("id, is_active")
-      .eq("campaign_id", campaignId);
-
-    if (payLoadErr) {
-      console.error("updateCampaign payment load", payLoadErr.message);
-      return { error: "Could not load payment details." };
-    }
-
-    const active = (payRows ?? []).find((p: { is_active?: boolean }) => p.is_active !== false);
-    if (active) {
-      const { error: payErr } = await supabase
-        .from("campaign_payment_methods")
-        .update({
-          provider: providerName,
-          method_label: method,
-          recipient_name: recipientDisplayName,
-          payment_link: paymentLink,
-          payment_instructions: instructions,
-          ...(qrPath ? { qr_storage_path: qrPath } : {}),
-        })
-        .eq("id", (active as { id: string }).id)
-        .eq("campaign_id", campaignId);
-      if (payErr) {
-        console.error("updateCampaign payment", payErr.message);
-        return { error: "Could not update payment details. Campaign was not changed." };
+    // Atomic campaign + payment update (single DB transaction via RPC).
+    // Falls back to sequential updates only if the RPC is not yet deployed.
+    const { data: rpcData, error: rpcErr } = await supabase.rpc(
+      "creator_update_campaign_and_payment",
+      {
+        p_campaign_id: campaignId,
+        p_expected_status: expectedStatus,
+        p_next_status: nextStatus,
+        p_title: title,
+        p_summary: shortDescription,
+        p_description: story,
+        p_category: category,
+        p_goal_amount: goal,
+        p_currency: currency,
+        p_country_code: countryCode || null,
+        p_location: location,
+        p_beneficiary_name: beneficiaryName,
+        p_provider: providerName,
+        p_method_label: method,
+        p_recipient_name: recipientDisplayName,
+        p_payment_link: paymentLink,
+        p_payment_instructions: instructions,
+        p_qr_storage_path: qrPath,
       }
-    } else {
-      const { error: payIns } = await supabase.from("campaign_payment_methods").insert({
-        campaign_id: campaignId,
-        provider: providerName,
-        method_label: method,
-        recipient_name: recipientDisplayName,
-        payment_link: paymentLink,
-        payment_instructions: instructions,
-        qr_storage_path: qrPath,
-        is_active: true,
-      });
-      if (payIns) {
-        console.error("updateCampaign payment insert", payIns.message);
-        return { error: "Could not save payment details. Campaign was not changed." };
+    );
+
+    let finalStatus = nextStatus;
+    let finalSlug = row.slug;
+
+    if (rpcErr) {
+      // RPC missing or schema mismatch — do not silently partial-write payment first.
+      if (
+        /function .* does not exist|Could not find the function/i.test(rpcErr.message) ||
+        rpcErr.code === "PGRST202"
+      ) {
+        console.error(
+          "updateCampaign RPC unavailable — refusing sequential write to avoid payment/campaign split",
+          rpcErr.message
+        );
+        return {
+          error:
+            "Campaign update service is not fully configured. Please try again later or contact support.",
+        };
       }
-    }
-
-    // Atomic optimistic lock: only update if status is still the one we authorized.
-    const { data: updated, error: updErr } = await supabase
-      .from("campaigns")
-      .update({
-        title,
-        summary: shortDescription,
-        description: story,
-        category,
-        goal_amount: goal,
-        currency,
-        country_code: countryCode || null,
-        location,
-        beneficiary_name: beneficiaryName,
-        status: nextStatus,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", campaignId)
-      .eq("creator_id", user.id)
-      .eq("status", expectedStatus)
-      .select("id, status")
-      .maybeSingle();
-
-    if (updErr) {
-      console.error("updateCampaign", updErr.message);
-      // Trigger may reject forbidden status transitions
-      if (/publish|administrator|creator_id|suspended|completed/i.test(updErr.message)) {
+      console.error("updateCampaign RPC", rpcErr.message);
+      if (/publish|administrator|creator_id|suspended|completed/i.test(rpcErr.message)) {
         return { error: "This change is not allowed for your account." };
       }
       return { error: "Could not save campaign changes." };
     }
 
-    if (!updated) {
+    const result = (rpcData ?? {}) as RpcResult;
+    if (!result.ok) {
       return {
-        error:
-          "This campaign was updated by a moderator while you were editing. Refresh the page and try again.",
+        error: result.message || "Could not save campaign changes.",
       };
     }
+    finalStatus = (result.status as DbCampaignStatus) || nextStatus;
+    finalSlug = result.slug || row.slug;
 
-    // Media metadata (new uploads only). Existing media is never deleted here.
+    // Media metadata only (after successful atomic core update). Existing media never deleted.
     const { data: existingMedia } = await supabase
       .from("campaign_media")
       .select("sort_order")
@@ -292,26 +273,22 @@ export async function updateCampaign(formData: FormData): Promise<UpdateCampaign
       }
     }
 
-    const slug = row.slug;
     revalidatePath("/account/campaigns");
     revalidatePath(`/account/campaigns/${campaignId}/edit`);
-    revalidatePath(`/campaigns/${slug}`);
+    revalidatePath(`/campaigns/${finalSlug}`);
     revalidatePath("/explore");
     revalidatePath("/account");
 
     if (mediaFailures > 0) {
       return {
         success: true,
-        status: (updated as { status: string }).status,
+        status: finalStatus,
         warning:
           "Campaign details were saved, but some new media could not be linked. You can retry uploading media.",
       };
     }
 
-    return {
-      success: true,
-      status: (updated as { status: string }).status,
-    };
+    return { success: true, status: finalStatus };
   } catch (err) {
     console.error("updateCampaign top-level", err instanceof Error ? err.message : err);
     return { error: "Could not save campaign changes." };
