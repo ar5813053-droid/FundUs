@@ -4,7 +4,7 @@ import { Container, Section } from "@/components/ui/container";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Heart, Settings, Shield, History, Bookmark, ClipboardCheck } from "lucide-react";
+import { Heart, Settings, Shield, History, Bookmark, ClipboardCheck, Briefcase } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { hasSupabaseEnv } from "@/lib/supabase/env";
 import { signOut } from "@/app/actions/auth";
@@ -15,6 +15,7 @@ export const dynamic = "force-dynamic";
 const links = [
   { href: "/account/settings", label: "Account & location settings", icon: Settings },
   { href: "/account/security", label: "Security", icon: Shield },
+  { href: "/account/campaigns", label: "My campaigns", icon: Briefcase },
   { href: "/account/donations", label: "My donation submissions", icon: History },
   { href: "/creator/donations", label: "Review donations (creator)", icon: ClipboardCheck },
   { href: "/account/saved", label: "Saved campaigns", icon: Bookmark },
