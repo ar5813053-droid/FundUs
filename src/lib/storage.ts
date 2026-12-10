@@ -1,3 +1,4 @@
+import { resolveMediaUrl } from "@/lib/media-url";
 export const BUCKET_CAMPAIGN_MEDIA = "campaign-media";
 export const BUCKET_DONATION_RECEIPTS = "donation-receipts";
 
@@ -48,9 +49,7 @@ export function validateReceiptFile(file: File): string | null {
 }
 
 export function publicMediaUrl(path: string): string {
-  const base = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  if (!base) return path;
-  return `${base}/storage/v1/object/public/${BUCKET_CAMPAIGN_MEDIA}/${path}`;
+  return resolveMediaUrl(path);
 }
 
 export { IMAGE_EXTS, RECEIPT_EXTS, VIDEO_EXTS };
