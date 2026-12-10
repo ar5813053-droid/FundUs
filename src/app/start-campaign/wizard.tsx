@@ -9,7 +9,6 @@ import {
   ImagePlus,
   Info,
   ShieldCheck,
-  X,
 } from "lucide-react";
 import { attachCampaignMedia, createCampaign } from "@/app/actions/campaigns";
 import { createClient } from "@/lib/supabase/client";
@@ -17,7 +16,9 @@ import {
   removeStoragePaths,
   uploadCampaignMediaFiles,
   uploadCampaignQrFile,
+  type UploadProgress,
 } from "@/lib/campaign-upload";
+import { MAX_IMAGE_BYTES, MAX_VIDEO_BYTES, formatBytes, validateCampaignMediaFile } from "@/lib/storage";
 import { CATEGORIES } from "@/data/campaigns";
 import { getCountry } from "@/data/countries";
 import { getCurrencyMeta } from "@/data/currencies";
@@ -50,6 +51,8 @@ export function CampaignWizard() {
   const [fieldError, setFieldError] = useState<string | null>(null);
   const [mediaFiles, setMediaFiles] = useState<File[]>([]);
   const [qrFile, setQrFile] = useState<File | null>(null);
+  const [uploadProgress, setUploadProgress] = useState<UploadProgress[]>([]);
+  const [mediaFieldError, setMediaFieldError] = useState<string | null>(null);
   const [country, setCountry] = useState("");
   const [eligibilityAccepted, setEligibilityAccepted] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
@@ -234,7 +237,8 @@ export function CampaignWizard() {
             const { media, warnings: mediaWarnings } = await uploadCampaignMediaFiles(
               userId,
               campaignId,
-              mediaFiles
+              mediaFiles,
+              setUploadProgress
             );
             warnings.push(...mediaWarnings);
             uploadedPaths.push(...media.map((m) => m.path));
@@ -314,7 +318,19 @@ export function CampaignWizard() {
 
   function onMediaChange(files: FileList | null) {
     if (!files) return;
-    const next = [...mediaFiles, ...Array.from(files)].slice(0, 8);
+    setMediaFieldError(null);
+    const accepted: File[] = [];
+    const errors: string[] = [];
+    for (const file of Array.from(files)) {
+      const invalid = validateCampaignMediaFile(file);
+      if (invalid) {
+        errors.push(`${file.name}: ${invalid}`);
+        continue;
+      }
+      accepted.push(file);
+    }
+    if (errors.length) setMediaFieldError(errors.join(" "));
+    const next = [...mediaFiles, ...accepted].slice(0, 8);
     setMediaFiles(next);
   }
 
@@ -597,13 +613,19 @@ export function CampaignWizard() {
               </Field>
               <div>
                 <p className="mb-2 text-sm font-medium text-slate-800">Photos or videos</p>
-                <p className="mb-3 text-xs text-slate-500">
-                  Up to 8 files. Images and common video types. Large files may take longer to upload.
-                </p>
+                <ul className="mb-3 space-y-1 text-xs text-slate-500">
+                  <li>
+                    Images: JPG, PNG, WebP, GIF — max {formatBytes(MAX_IMAGE_BYTES)} each
+                  </li>
+                  <li>
+                    Videos: MP4, WebM — max {formatBytes(MAX_VIDEO_BYTES)} each
+                  </li>
+                  <li>Up to 8 files. Optional — you can add media later if needed.</li>
+                </ul>
                 <input
                   ref={mediaInputRef}
                   type="file"
-                  accept="image/*,video/*"
+                  accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,.jpg,.jpeg,.png,.webp,.gif,.mp4,.webm"
                   multiple
                   className="hidden"
                   onChange={(e) => {
@@ -617,27 +639,75 @@ export function CampaignWizard() {
                   className="flex w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-indigo-200 bg-indigo-50/40 px-4 py-8 text-sm text-indigo-900 hover:bg-indigo-50"
                 >
                   <ImagePlus className="h-6 w-6" />
-                  Add media
+                  Add photos or videos
                 </button>
+                {mediaFieldError && (
+                  <p className="mt-2 text-xs text-red-600" role="alert">
+                    {mediaFieldError}
+                  </p>
+                )}
+                {mediaFiles.length > 0 && (
+                  <ul className="mt-4 space-y-2">
+                    {mediaFiles.map((file, i) => (
+                      <li
+                        key={`${file.name}-${i}`}
+                        className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm"
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate font-medium text-slate-800">{file.name}</p>
+                          <p className="text-xs text-slate-500">
+                            {formatBytes(file.size)}
+                            {file.type.startsWith("video/") ? " · video" : " · image"}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          className="shrink-0 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700 hover:bg-slate-100"
+                          onClick={() => removeMedia(i)}
+                        >
+                          Remove
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
                 {mediaPreviews.length > 0 && (
                   <ul className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
                     {mediaPreviews.map((m, i) => (
-                      <li key={`${m.name}-${i}`} className="relative overflow-hidden rounded-xl border border-slate-200">
+                      <li key={`${m.name}-prev-${i}`} className="relative overflow-hidden rounded-xl border border-slate-200">
                         {m.type.startsWith("video/") ? (
                           <video src={m.url} className="aspect-video w-full object-cover" muted />
                         ) : (
                           // eslint-disable-next-line @next/next/no-img-element
                           <img src={m.url} alt="" className="aspect-video w-full object-cover" />
                         )}
-                        <button
-                          type="button"
-                          className="absolute right-1 top-1 rounded-full bg-white/90 p-1 text-slate-700 shadow"
-                          onClick={() => removeMedia(i)}
-                          aria-label={`Remove ${m.name}`}
-                        >
-                          <X className="h-3.5 w-3.5" />
-                        </button>
-                        <p className="truncate px-2 py-1 text-[10px] text-slate-500">{m.name}</p>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {uploadProgress.length > 0 && submitting && (
+                  <ul className="mt-3 space-y-2">
+                    {uploadProgress.map((p) => (
+                      <li key={p.fileName} className="text-xs text-slate-600">
+                        <div className="mb-1 flex justify-between gap-2">
+                          <span className="truncate">{p.fileName}</span>
+                          <span>
+                            {p.status === "done"
+                              ? "Uploaded"
+                              : p.status === "error"
+                                ? "Failed"
+                                : `${p.percent}%`}
+                          </span>
+                        </div>
+                        <div className="h-1.5 overflow-hidden rounded-full bg-slate-200">
+                          <div
+                            className={`h-full rounded-full ${
+                              p.status === "error" ? "bg-red-500" : "bg-indigo-700"
+                            }`}
+                            style={{ width: `${p.percent}%` }}
+                          />
+                        </div>
+                        {p.error && <p className="mt-0.5 text-red-600">{p.error}</p>}
                       </li>
                     ))}
                   </ul>

@@ -98,7 +98,7 @@ export async function submitDonationProof(formData: FormData): Promise<DonationA
       transaction_reference: transactionReference,
       payment_date: paymentDate,
       message,
-      receipt_path: receiptPath,
+      receipt_storage_path: receiptPath,
       status: "pending",
     })
     .select("id")

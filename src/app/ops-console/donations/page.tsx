@@ -33,7 +33,7 @@ export default async function OpsDonationsPage() {
           paymentDate: String(d.payment_date),
           status: d.status as DonationSubmission["status"],
           submittedAt: String(d.created_at),
-          receiptFileName: (d.receipt_path as string | null) ?? undefined,
+          receiptFileName: (d.receipt_storage_path as string | null) ?? undefined,
           reviewNote: (d.review_note as string | null) ?? undefined,
         };
       });

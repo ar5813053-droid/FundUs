@@ -1,16 +1,19 @@
 import { resolveMediaUrl } from "@/lib/media-url";
+
 export const BUCKET_CAMPAIGN_MEDIA = "campaign-media";
 export const BUCKET_DONATION_RECEIPTS = "donation-receipts";
 
-const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
-const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
-const MAX_RECEIPT_BYTES = 8 * 1024 * 1024;
+/** Application limits (bucket allows up to 50 MiB for campaign-media). */
+export const MAX_IMAGE_BYTES = 10 * 1024 * 1024; // 10 MiB
+export const MAX_VIDEO_BYTES = 50 * 1024 * 1024; // 50 MiB
+export const MAX_RECEIPT_BYTES = 8 * 1024 * 1024; // 8 MiB
 
 const IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
+const VIDEO_TYPES = new Set(["video/mp4", "video/webm"]);
 const RECEIPT_TYPES = new Set([...IMAGE_TYPES, "application/pdf"]);
 const IMAGE_EXTS = new Set(["jpg", "jpeg", "png", "webp", "gif"]);
 const RECEIPT_EXTS = new Set([...IMAGE_EXTS, "pdf"]);
-const VIDEO_EXTS = new Set(["mp4", "webm", "mov"]);
+const VIDEO_EXTS = new Set(["mp4", "webm"]);
 
 export function safeFileExtension(filename: string, allowed: Set<string>): string | null {
   const base = filename.split(/[/\\]/).pop() ?? "";
@@ -26,25 +29,50 @@ export function sanitizeStorageSegment(value: string): string {
   return value.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64) || "x";
 }
 
+export function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 export function validateCampaignMediaFile(file: File): string | null {
-  if (file.type.startsWith("video/")) {
+  const isVideo =
+    file.type.startsWith("video/") ||
+    VIDEO_EXTS.has((file.name.split(".").pop() || "").toLowerCase());
+
+  if (isVideo) {
     const ext = safeFileExtension(file.name, VIDEO_EXTS);
-    if (!ext) return "Unsupported video file type.";
-    if (file.size > MAX_VIDEO_BYTES) return "Video must be 50MB or smaller.";
+    if (!ext) return "Videos must be MP4 or WebM.";
+    if (file.type && !VIDEO_TYPES.has(file.type) && !file.type.startsWith("video/")) {
+      return "Unsupported video format. Use MP4 or WebM.";
+    }
+    if (file.size > MAX_VIDEO_BYTES) {
+      return `Video must be ${formatBytes(MAX_VIDEO_BYTES)} or smaller (selected ${formatBytes(file.size)}).`;
+    }
     return null;
   }
-  if (!IMAGE_TYPES.has(file.type)) return "Only images or videos are allowed.";
+
   const ext = safeFileExtension(file.name, IMAGE_EXTS);
-  if (!ext) return "Unsupported image file extension.";
-  if (file.size > MAX_IMAGE_BYTES) return "Image must be 5MB or smaller.";
+  if (!ext) return "Images must be JPG, PNG, WebP, or GIF.";
+  if (file.type && !IMAGE_TYPES.has(file.type)) {
+    return "Unsupported image format. Use JPG, PNG, WebP, or GIF.";
+  }
+  if (file.size > MAX_IMAGE_BYTES) {
+    return `Image must be ${formatBytes(MAX_IMAGE_BYTES)} or smaller (selected ${formatBytes(file.size)}).`;
+  }
   return null;
 }
 
 export function validateReceiptFile(file: File): string | null {
-  if (!RECEIPT_TYPES.has(file.type)) return "Receipt must be an image or PDF.";
+  if (file.type && !RECEIPT_TYPES.has(file.type)) {
+    const ext = safeFileExtension(file.name, RECEIPT_EXTS);
+    if (!ext) return "Receipt must be an image or PDF.";
+  }
   const ext = safeFileExtension(file.name, RECEIPT_EXTS);
   if (!ext) return "Unsupported receipt file extension.";
-  if (file.size > MAX_RECEIPT_BYTES) return "Receipt must be 8MB or smaller.";
+  if (file.size > MAX_RECEIPT_BYTES) {
+    return `Receipt must be ${formatBytes(MAX_RECEIPT_BYTES)} or smaller.`;
+  }
   return null;
 }
 
@@ -52,4 +80,10 @@ export function publicMediaUrl(path: string): string {
   return resolveMediaUrl(path);
 }
 
-export { IMAGE_EXTS, RECEIPT_EXTS, VIDEO_EXTS };
+export function isOwnedCampaignMediaPath(userId: string, campaignId: string, path: string): boolean {
+  if (!path || path.includes("..") || path.startsWith("/")) return false;
+  const prefix = `${sanitizeStorageSegment(userId)}/${sanitizeStorageSegment(campaignId)}/`;
+  return path.startsWith(prefix);
+}
+
+export { IMAGE_EXTS, RECEIPT_EXTS, VIDEO_EXTS, IMAGE_TYPES, VIDEO_TYPES };

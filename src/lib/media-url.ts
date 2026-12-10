@@ -1,18 +1,11 @@
 /**
  * Resolve stored media references to public delivery URLs.
- * Supports Cloudflare Images/Stream refs and legacy Supabase Storage paths.
+ * Primary: Supabase Storage object paths under campaign-media.
+ * Legacy: Cloudflare Images/Stream refs (cfimg: / cfstream:) from earlier migrations.
  */
 
 const CF_IMG_PREFIX = "cfimg:";
 const CF_STREAM_PREFIX = "cfstream:";
-
-export function encodeCfImageRef(imageId: string): string {
-  return `${CF_IMG_PREFIX}${imageId}`;
-}
-
-export function encodeCfStreamRef(uid: string): string {
-  return `${CF_STREAM_PREFIX}${uid}`;
-}
 
 export function isCfImageRef(path: string): boolean {
   return path.startsWith(CF_IMG_PREFIX);
@@ -38,6 +31,7 @@ export function resolveMediaUrl(path: string): string {
   if (!path) return "";
   if (path.startsWith("https://") || path.startsWith("http://")) return path;
 
+  // Legacy Cloudflare refs (read-only compatibility)
   const imageId = parseCfImageId(path);
   if (imageId) {
     const hash =
@@ -46,7 +40,6 @@ export function resolveMediaUrl(path: string): string {
       "";
     if (hash) return `https://imagedelivery.net/${hash}/${imageId}/public`;
   }
-
   const streamUid = parseCfStreamUid(path);
   if (streamUid) {
     const code =
@@ -54,13 +47,11 @@ export function resolveMediaUrl(path: string): string {
       process.env.NEXT_PUBLIC_CLOUDFLARE_STREAM_CUSTOMER_CODE?.trim() ||
       "";
     if (code) {
-      // Thumbnail / poster style URL for cards; players should use Stream embed
       return `https://customer-${code}.cloudflarestream.com/${streamUid}/thumbnails/thumbnail.jpg`;
     }
     return `https://videodelivery.net/${streamUid}/thumbnails/thumbnail.jpg`;
   }
 
-  // Legacy Supabase public object path
   const base = process.env.NEXT_PUBLIC_SUPABASE_URL;
   if (!base) return path;
   return `${base}/storage/v1/object/public/campaign-media/${path}`;

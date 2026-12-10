@@ -179,7 +179,7 @@ export interface Database {
           transaction_reference: string;
           payment_date: string;
           message: string | null;
-          receipt_path: string | null;
+          receipt_storage_path: string | null;
           status: DbDonationStatus;
           review_note: string | null;
           created_at: string;
@@ -196,7 +196,7 @@ export interface Database {
           transaction_reference: string;
           payment_date: string;
           message?: string | null;
-          receipt_path?: string | null;
+          receipt_storage_path?: string | null;
           status?: DbDonationStatus;
           review_note?: string | null;
           created_at?: string;

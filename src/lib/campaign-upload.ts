@@ -1,139 +1,153 @@
 "use client";
 
-import { createCampaignMediaDirectUpload } from "@/app/actions/media-upload";
-import { validateCampaignMediaFile } from "@/lib/storage";
+import { createClient } from "@/lib/supabase/client";
+import {
+  BUCKET_CAMPAIGN_MEDIA,
+  IMAGE_EXTS,
+  MAX_IMAGE_BYTES,
+  MAX_VIDEO_BYTES,
+  VIDEO_EXTS,
+  formatBytes,
+  safeFileExtension,
+  sanitizeStorageSegment,
+  validateCampaignMediaFile,
+} from "@/lib/storage";
 
 export type UploadedMediaRef = {
-  /** Stored in campaign_media.storage_path (cfimg:… / cfstream:…). */
   path: string;
   mediaType: "image" | "video";
   sortOrder: number;
-  externalId?: string;
-  deliveryUrl?: string;
-  /** Stream may still be processing after upload. */
-  processing?: boolean;
 };
 
-async function uploadImageToCloudflare(
-  file: File,
-  uploadURL: string
-): Promise<{ ok: boolean; message?: string }> {
-  const body = new FormData();
-  body.append("file", file);
-  try {
-    const res = await fetch(uploadURL, { method: "POST", body });
-    if (!res.ok) {
-      return { ok: false, message: `Image upload failed (${res.status})` };
-    }
-    return { ok: true };
-  } catch (err) {
-    return {
-      ok: false,
-      message: err instanceof Error ? err.message : "Image upload failed",
-    };
-  }
-}
+export type UploadProgress = {
+  fileName: string;
+  percent: number;
+  status: "pending" | "uploading" | "done" | "error";
+  error?: string;
+};
 
-async function uploadVideoToCloudflare(
-  file: File,
-  uploadURL: string
-): Promise<{ ok: boolean; message?: string }> {
-  // Stream direct creator upload: multipart field "file" on the one-time URL.
-  // (Large files may use tus against the same endpoint in future.)
-  try {
-    const body = new FormData();
-    body.append("file", file);
-    const res = await fetch(uploadURL, { method: "POST", body });
-    if (!res.ok) {
-      return { ok: false, message: `Video upload failed (${res.status})` };
-    }
-    return { ok: true };
-  } catch (err) {
-    return {
-      ok: false,
-      message: err instanceof Error ? err.message : "Video upload failed",
-    };
-  }
+function isVideoFile(file: File): boolean {
+  return (
+    file.type.startsWith("video/") ||
+    VIDEO_EXTS.has((file.name.split(".").pop() || "").toLowerCase())
+  );
 }
 
 /**
- * Upload campaign media via Cloudflare Images (images) and Stream (videos).
- * Does not use Supabase Storage for binary media.
+ * Upload campaign media to public Supabase Storage bucket `campaign-media`.
+ * Paths: {userId}/{campaignId}/{order}-{ts}.{ext}
  */
 export async function uploadCampaignMediaFiles(
-  _userId: string,
-  _campaignId: string,
-  files: File[]
+  userId: string,
+  campaignId: string,
+  files: File[],
+  onProgress?: (items: UploadProgress[]) => void
 ): Promise<{ media: UploadedMediaRef[]; warnings: string[] }> {
+  const supabase = createClient();
   const warnings: string[] = [];
   const media: UploadedMediaRef[] = [];
   let order = 0;
 
-  for (const file of files) {
+  const progress: UploadProgress[] = files.map((f) => ({
+    fileName: f.name,
+    percent: 0,
+    status: "pending" as const,
+  }));
+  onProgress?.(progress.map((p) => ({ ...p })));
+
+  for (let i = 0; i < files.length; i++) {
+    const file = files[i];
     const invalid = validateCampaignMediaFile(file);
     if (invalid) {
       warnings.push(`Skipped ${file.name}: ${invalid}`);
+      progress[i] = { fileName: file.name, percent: 0, status: "error", error: invalid };
+      onProgress?.(progress.map((p) => ({ ...p })));
       continue;
     }
 
-    const kind = file.type.startsWith("video/") ? "video" : "image";
-    const ticket = await createCampaignMediaDirectUpload({ kind });
-    if (ticket.error || !ticket.uploadURL || !ticket.storageRef) {
-      warnings.push(
-        `Upload not available for ${file.name}${ticket.requestId ? ` (Ref: ${ticket.requestId})` : ""}: ${ticket.error || "missing upload URL"}`
-      );
+    const video = isVideoFile(file);
+    const allowed = video ? VIDEO_EXTS : IMAGE_EXTS;
+    const ext = safeFileExtension(file.name, allowed);
+    if (!ext) {
+      const msg = video ? "Videos must be MP4 or WebM." : "Unsupported image extension.";
+      warnings.push(`Skipped ${file.name}: ${msg}`);
+      progress[i] = { fileName: file.name, percent: 0, status: "error", error: msg };
+      onProgress?.(progress.map((p) => ({ ...p })));
       continue;
     }
 
-    const result =
-      kind === "video"
-        ? await uploadVideoToCloudflare(file, ticket.uploadURL)
-        : await uploadImageToCloudflare(file, ticket.uploadURL);
+    const path = `${sanitizeStorageSegment(userId)}/${sanitizeStorageSegment(campaignId)}/${order}-${Date.now()}.${ext}`;
+    progress[i] = { fileName: file.name, percent: 10, status: "uploading" };
+    onProgress?.(progress.map((p) => ({ ...p })));
 
-    if (!result.ok) {
-      console.error("cloudflare media upload", { name: file.name, message: result.message });
+    const { error } = await supabase.storage.from(BUCKET_CAMPAIGN_MEDIA).upload(path, file, {
+      upsert: false,
+      contentType: file.type || (video ? "video/mp4" : "image/jpeg"),
+    });
+
+    if (error) {
+      console.error("supabase media upload", { name: file.name, message: error.message });
       warnings.push(`Media upload failed for ${file.name}`);
+      progress[i] = {
+        fileName: file.name,
+        percent: 0,
+        status: "error",
+        error: error.message || "Upload failed",
+      };
+      onProgress?.(progress.map((p) => ({ ...p })));
       continue;
     }
 
     media.push({
-      path: ticket.storageRef,
-      mediaType: kind,
+      path,
+      mediaType: video ? "video" : "image",
       sortOrder: order,
-      externalId: ticket.externalId,
-      deliveryUrl: ticket.deliveryUrl,
-      processing: kind === "video",
     });
     order += 1;
+    progress[i] = { fileName: file.name, percent: 100, status: "done" };
+    onProgress?.(progress.map((p) => ({ ...p })));
   }
 
   return { media, warnings };
 }
 
 export async function uploadCampaignQrFile(
-  _userId: string,
-  _campaignId: string,
+  userId: string,
+  campaignId: string,
   file: File
 ): Promise<{ path?: string; warning?: string }> {
   const invalid = validateCampaignMediaFile(file);
   if (invalid) return { warning: `QR image: ${invalid}` };
-  if (!file.type.startsWith("image/")) return { warning: "QR code must be an image." };
-
-  const ticket = await createCampaignMediaDirectUpload({ kind: "image" });
-  if (ticket.error || !ticket.uploadURL || !ticket.storageRef) {
+  if (isVideoFile(file) || file.type.startsWith("video/")) {
+    return { warning: "QR code must be an image." };
+  }
+  if (file.size > MAX_IMAGE_BYTES) {
     return {
-      warning: ticket.error || "QR upload is not configured.",
+      warning: `QR image must be ${formatBytes(MAX_IMAGE_BYTES)} or smaller.`,
     };
   }
 
-  const result = await uploadImageToCloudflare(file, ticket.uploadURL);
-  if (!result.ok) return { warning: result.message || "QR code upload failed" };
-
-  return { path: ticket.storageRef };
+  const ext = safeFileExtension(file.name, IMAGE_EXTS) ?? "png";
+  const path = `${sanitizeStorageSegment(userId)}/${sanitizeStorageSegment(campaignId)}/qr-${Date.now()}.${ext}`;
+  const supabase = createClient();
+  const { error } = await supabase.storage.from(BUCKET_CAMPAIGN_MEDIA).upload(path, file, {
+    contentType: file.type || "image/png",
+  });
+  if (error) {
+    console.error("supabase QR upload", { message: error.message });
+    return { warning: "QR code upload failed" };
+  }
+  return { path };
 }
 
-/** No-op for Cloudflare-managed objects (cleanup is account-side if needed). */
 export async function removeStoragePaths(paths: string[]): Promise<void> {
-  // Cloudflare-managed assets are not deleted from the browser.
-  void paths;
+  if (!paths.length) return;
+  try {
+    const supabase = createClient();
+    await supabase.storage.from(BUCKET_CAMPAIGN_MEDIA).remove(paths);
+  } catch (err) {
+    console.error("cleanup storage paths", err instanceof Error ? err.message : err);
+  }
 }
+
+export { MAX_IMAGE_BYTES, MAX_VIDEO_BYTES, formatBytes };

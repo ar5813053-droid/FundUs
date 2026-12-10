@@ -4,14 +4,10 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { slugify } from "@/lib/data/campaigns";
 import { toDbCampaignStatus } from "@/lib/status-map";
-import { verifyCloudflareImage } from "@/lib/cloudflare/images";
-import { verifyCloudflareStream } from "@/lib/cloudflare/stream";
 import {
-  isCfImageRef,
-  isCfStreamRef,
-  parseCfImageId,
-  parseCfStreamUid,
-} from "@/lib/media-url";
+  BUCKET_CAMPAIGN_MEDIA,
+  isOwnedCampaignMediaPath,
+} from "@/lib/storage";
 
 function logSupabaseError(
   context: string,
@@ -56,10 +52,6 @@ export type MediaAttachment = {
   sortOrder: number;
 };
 
-/**
- * Create campaign + payment method from text fields only.
- * Media is uploaded to Cloudflare; references are attached via attachCampaignMedia.
- */
 export async function createCampaign(formData: FormData): Promise<ActionResult> {
   const requestId = String(formData.get("requestId") ?? "").trim() || crypto.randomUUID();
 
@@ -218,35 +210,8 @@ export async function createCampaign(formData: FormData): Promise<ActionResult> 
   }
 }
 
-async function assertValidMediaRef(
-  path: string,
-  mediaType: "image" | "video"
-): Promise<{ ok: true } | { ok: false; reason: string }> {
-  if (mediaType === "image") {
-    if (!isCfImageRef(path)) {
-      return { ok: false, reason: "Invalid image reference." };
-    }
-    const id = parseCfImageId(path);
-    if (!id) return { ok: false, reason: "Invalid image id." };
-    const exists = await verifyCloudflareImage(id);
-    if (!exists) return { ok: false, reason: "Image was not found in Cloudflare." };
-    return { ok: true };
-  }
-
-  if (!isCfStreamRef(path)) {
-    return { ok: false, reason: "Invalid video reference." };
-  }
-  const uid = parseCfStreamUid(path);
-  if (!uid) return { ok: false, reason: "Invalid video id." };
-  const verified = await verifyCloudflareStream(uid);
-  if (!verified.ok) return { ok: false, reason: "Video was not found in Cloudflare Stream." };
-  // Allow linking while processing; UI uses thumbnails when ready.
-  return { ok: true };
-}
-
 /**
- * Attach Cloudflare media references to a campaign owned by the current user.
- * Rejects non-Cloudflare or unverified ids.
+ * Attach pre-uploaded Supabase Storage objects under {userId}/{campaignId}/.
  */
 export async function attachCampaignMedia(input: {
   requestId?: string;
@@ -282,9 +247,8 @@ export async function attachCampaignMedia(input: {
     const campaignSlug = (owned as { slug: string }).slug;
 
     for (const m of input.media ?? []) {
-      const check = await assertValidMediaRef(m.path, m.mediaType);
-      if (!check.ok) {
-        warnings.push(check.reason);
+      if (!isOwnedCampaignMediaPath(user.id, campaignId, m.path)) {
+        warnings.push("A media path was rejected for security reasons.");
         continue;
       }
       const { error } = await supabase.from("campaign_media").insert({
@@ -296,14 +260,14 @@ export async function attachCampaignMedia(input: {
       if (error) {
         logSupabaseError("attachCampaignMedia insert", error);
         warnings.push("A media file could not be linked to the campaign.");
+        await supabase.storage.from(BUCKET_CAMPAIGN_MEDIA).remove([m.path]);
       }
     }
 
     const qrPath = input.qrPath?.trim() || null;
     if (qrPath) {
-      const check = await assertValidMediaRef(qrPath, "image");
-      if (!check.ok) {
-        warnings.push(check.reason);
+      if (!isOwnedCampaignMediaPath(user.id, campaignId, qrPath)) {
+        warnings.push("QR path was rejected for security reasons.");
       } else {
         const { error: qrUpdateErr } = await supabase
           .from("campaign_payment_methods")

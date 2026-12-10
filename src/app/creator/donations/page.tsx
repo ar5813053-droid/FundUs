@@ -45,7 +45,7 @@ export default async function CreatorDonationsPage() {
             transactionId: String(d.transaction_reference),
             paymentDate: String(d.payment_date),
             message: (d.message as string | null) ?? undefined,
-            receiptFileName: (d.receipt_path as string | null) ?? undefined,
+            receiptFileName: (d.receipt_storage_path as string | null) ?? undefined,
             status: d.status as DonationSubmission["status"],
             submittedAt: String(d.created_at),
             reviewNote: (d.review_note as string | null) ?? undefined,
