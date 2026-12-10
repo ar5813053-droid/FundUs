@@ -11,6 +11,7 @@ import {
   BUCKET_CAMPAIGN_MEDIA,
   filterOwnedMediaPathsForCleanup,
   isOwnedCampaignMediaPath,
+  pathsEligibleForFailureCleanup,
 } from "@/lib/storage";
 import { CATEGORIES } from "@/data/campaigns";
 
@@ -40,17 +41,46 @@ type RpcResult = {
 };
 
 
+async function loadLinkedMediaPaths(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  campaignId: string
+): Promise<Set<string>> {
+  const linked = new Set<string>();
+  const { data: mediaRows } = await supabase
+    .from("campaign_media")
+    .select("storage_path")
+    .eq("campaign_id", campaignId);
+  for (const row of mediaRows ?? []) {
+    const path = String((row as { storage_path?: string }).storage_path ?? "").trim();
+    if (path) linked.add(path);
+  }
+  const { data: payRows } = await supabase
+    .from("campaign_payment_methods")
+    .select("qr_storage_path")
+    .eq("campaign_id", campaignId);
+  for (const row of payRows ?? []) {
+    const path = String((row as { qr_storage_path?: string | null }).qr_storage_path ?? "").trim();
+    if (path) linked.add(path);
+  }
+  return linked;
+}
+
 async function cleanupNewUploads(
   supabase: Awaited<ReturnType<typeof createClient>>,
   userId: string,
   campaignId: string,
   paths: string[]
 ) {
-  const safe = filterOwnedMediaPathsForCleanup(userId, campaignId, paths);
-  if (!safe.length) return;
-  const { error } = await supabase.storage.from(BUCKET_CAMPAIGN_MEDIA).remove(safe);
+  const owned = filterOwnedMediaPathsForCleanup(userId, campaignId, paths);
+  if (!owned.length) return;
+
+  const linked = await loadLinkedMediaPaths(supabase, campaignId);
+  const toRemove = pathsEligibleForFailureCleanup(owned, linked);
+  if (!toRemove.length) return;
+
+  const { error } = await supabase.storage.from(BUCKET_CAMPAIGN_MEDIA).remove(toRemove);
   if (error) {
-    console.error("cleanupNewUploads", error.message, { count: safe.length });
+    console.error("cleanupNewUploads", error.message, { count: toRemove.length });
   }
 }
 
@@ -285,8 +315,13 @@ export async function updateCampaign(formData: FormData): Promise<UpdateCampaign
         ? Number((existingMedia[0] as { sort_order: number }).sort_order) + 1
         : 0;
 
+    const linkedAfter = await loadLinkedMediaPaths(supabase, campaignId);
     let mediaFailures = 0;
     for (const m of newPaths) {
+      // Ignore stale/malicious paths that already belong to this campaign
+      if (linkedAfter.has(m.path)) {
+        continue;
+      }
       const { error: mediaErr } = await supabase.from("campaign_media").insert({
         campaign_id: campaignId,
         media_type: m.mediaType,
@@ -296,8 +331,12 @@ export async function updateCampaign(formData: FormData): Promise<UpdateCampaign
       if (mediaErr) {
         console.error("updateCampaign media", mediaErr.message);
         mediaFailures += 1;
-        await supabase.storage.from(BUCKET_CAMPAIGN_MEDIA).remove([m.path]);
+        // Only remove if still unlinked
+        if (!linkedAfter.has(m.path)) {
+          await supabase.storage.from(BUCKET_CAMPAIGN_MEDIA).remove([m.path]);
+        }
       } else {
+        linkedAfter.add(m.path);
         nextOrder += 1;
       }
     }

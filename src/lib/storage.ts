@@ -100,4 +100,19 @@ export function filterOwnedMediaPathsForCleanup(
   return unique.filter((p) => isOwnedCampaignMediaPath(userId, campaignId, p));
 }
 
+/**
+ * Exclude paths already linked in DB so failure cleanup never removes existing media/QR.
+ */
+export function pathsEligibleForFailureCleanup(
+  ownedCandidates: string[],
+  linkedStoragePaths: Iterable<string>
+): string[] {
+  const linked = new Set(
+    Array.from(linkedStoragePaths)
+      .map((p) => p.trim())
+      .filter(Boolean)
+  );
+  return ownedCandidates.filter((p) => !linked.has(p));
+}
+
 export { IMAGE_EXTS, RECEIPT_EXTS, VIDEO_EXTS, IMAGE_TYPES, VIDEO_TYPES };
