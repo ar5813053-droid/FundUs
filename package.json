@@ -12,7 +12,8 @@
     "format:check": "prettier --check .",
     "test:env": "node scripts/test-env.mjs",
     "test:mapping": "node --import tsx scripts/test-mapping.ts",
-    "test": "npm run test:env && npm run test:mapping"
+    "test": "npm run test:env && npm run test:mapping && npm run test:status",
+    "test:status": "node scripts/test-status-map.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.5.2",

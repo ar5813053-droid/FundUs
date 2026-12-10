@@ -11,12 +11,42 @@ import {
   BUCKET_CAMPAIGN_MEDIA,
   isOwnedCampaignMediaPath,
 } from "@/lib/storage";
+import { CATEGORIES } from "@/data/campaigns";
 
 export type UpdateCampaignResult = {
   error?: string;
   success?: boolean;
   status?: string;
 };
+
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const MAX_GOAL = 1_000_000_000_000;
+const MAX_NEW_MEDIA = 8;
+const CATEGORY_IDS = new Set<string>(CATEGORIES.map((c) => c.id));
+
+type MediaPathPayload = { path: string; mediaType: "image" | "video" };
+
+function parseNewMediaPaths(raw: string): MediaPathPayload[] {
+  if (!raw) return [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(parsed)) return [];
+  const out: MediaPathPayload[] = [];
+  for (const item of parsed.slice(0, MAX_NEW_MEDIA)) {
+    if (!item || typeof item !== "object") continue;
+    const path = String((item as { path?: unknown }).path ?? "").trim();
+    const mediaTypeRaw = String((item as { mediaType?: unknown }).mediaType ?? "").trim();
+    if (!path || path.includes("..") || path.startsWith("/")) continue;
+    const mediaType = mediaTypeRaw === "video" ? "video" : "image";
+    out.push({ path, mediaType });
+  }
+  return out;
+}
 
 export async function updateCampaign(formData: FormData): Promise<UpdateCampaignResult> {
   try {
@@ -27,7 +57,9 @@ export async function updateCampaign(formData: FormData): Promise<UpdateCampaign
     if (!user) return { error: "Sign in required." };
 
     const campaignId = String(formData.get("campaignId") ?? "").trim();
-    if (!campaignId) return { error: "Invalid campaign." };
+    if (!campaignId || !UUID_RE.test(campaignId)) {
+      return { error: "Invalid campaign." };
+    }
 
     const { data: existing, error: loadErr } = await supabase
       .from("campaigns")
@@ -36,11 +68,27 @@ export async function updateCampaign(formData: FormData): Promise<UpdateCampaign
       .eq("creator_id", user.id)
       .maybeSingle();
 
-    if (loadErr || !existing) {
+    if (loadErr) {
+      console.error("updateCampaign load", loadErr.message);
+      return { error: "Could not load campaign." };
+    }
+    if (!existing) {
       return { error: "Campaign not found." };
     }
 
-    const currentStatus = (existing as { status: DbCampaignStatus }).status;
+    const row = existing as {
+      id: string;
+      slug: string;
+      status: DbCampaignStatus;
+      creator_id: string;
+    };
+
+    // Defense in depth: never accept a mismatched creator from the client
+    if (row.creator_id !== user.id) {
+      return { error: "Campaign not found." };
+    }
+
+    const currentStatus = row.status;
     if (!canCreatorEditCampaign(currentStatus)) {
       return {
         error:
@@ -66,19 +114,31 @@ export async function updateCampaign(formData: FormData): Promise<UpdateCampaign
     const instructions = String(formData.get("instructions") ?? "").trim() || null;
     const resubmitForReview = formData.get("resubmitForReview") === "true";
     const newMediaPathsRaw = String(formData.get("newMediaPaths") ?? "").trim();
-    const qrPath = String(formData.get("qrPath") ?? "").trim() || null;
+    const qrPathRaw = String(formData.get("qrPath") ?? "").trim() || null;
 
     if (!title || title.length > 200) return { error: "Valid title is required." };
-    if (!category) return { error: "Category is required." };
+    if (!category || !CATEGORY_IDS.has(category)) {
+      return { error: "Select a valid category." };
+    }
     if (!shortDescription || shortDescription.length > 500) {
       return { error: "Short description is required." };
     }
-    if (!story) return { error: "Campaign story is required." };
-    if (!Number.isFinite(goal) || goal <= 0) return { error: "Goal must be greater than zero." };
-    if (!currency || currency.length !== 3) return { error: "A valid currency is required." };
-    if (countryCode && !/^[A-Z]{2}$/.test(countryCode)) return { error: "Invalid country." };
-    if (!providerName || !method || !recipientDisplayName) {
-      return { error: "Payment provider, method, and recipient name are required." };
+    if (!story || story.length > 50_000) return { error: "Campaign story is required." };
+    if (!Number.isFinite(goal) || goal <= 0 || goal > MAX_GOAL) {
+      return { error: "Goal must be greater than zero." };
+    }
+    if (!/^[A-Z]{3}$/.test(currency)) {
+      return { error: "A valid 3-letter currency code is required." };
+    }
+    if (countryCode && !/^[A-Z]{2}$/.test(countryCode)) {
+      return { error: "Invalid country." };
+    }
+    if (!providerName || providerName.length > 200) {
+      return { error: "Payment provider is required." };
+    }
+    if (!method || method.length > 200) return { error: "Payment method is required." };
+    if (!recipientDisplayName || recipientDisplayName.length > 200) {
+      return { error: "Recipient display name is required." };
     }
     if (!paymentLink && !instructions) {
       return { error: "Provide a payment link or payment instructions." };
@@ -86,8 +146,18 @@ export async function updateCampaign(formData: FormData): Promise<UpdateCampaign
     if (paymentLink && !/^https?:\/\//i.test(paymentLink)) {
       return { error: "Payment link must start with http:// or https://." };
     }
+    if (paymentLink && paymentLink.length > 2000) {
+      return { error: "Payment link is too long." };
+    }
+    if (instructions && instructions.length > 5000) {
+      return { error: "Payment instructions are too long." };
+    }
 
+    // Status transitions: never auto-publish; pending stays pending unless admin changes it
     const nextStatus = statusAfterCreatorEdit(currentStatus, resubmitForReview);
+    if (nextStatus === "published" && currentStatus !== "published") {
+      return { error: "Campaigns cannot be published directly. Submit for review instead." };
+    }
 
     const { error: updErr } = await supabase
       .from("campaigns")
@@ -112,11 +182,15 @@ export async function updateCampaign(formData: FormData): Promise<UpdateCampaign
       return { error: "Could not save campaign changes." };
     }
 
-    // Payment method upsert: update active rows or insert
     const { data: payRows } = await supabase
       .from("campaign_payment_methods")
       .select("id, is_active")
       .eq("campaign_id", campaignId);
+
+    const qrPath =
+      qrPathRaw && isOwnedCampaignMediaPath(user.id, campaignId, qrPathRaw)
+        ? qrPathRaw
+        : null;
 
     const active = (payRows ?? []).find((p: { is_active?: boolean }) => p.is_active !== false);
     if (active) {
@@ -128,11 +202,10 @@ export async function updateCampaign(formData: FormData): Promise<UpdateCampaign
           recipient_name: recipientDisplayName,
           payment_link: paymentLink,
           payment_instructions: instructions,
-          ...(qrPath && isOwnedCampaignMediaPath(user.id, campaignId, qrPath)
-            ? { qr_storage_path: qrPath }
-            : {}),
+          ...(qrPath ? { qr_storage_path: qrPath } : {}),
         })
-        .eq("id", (active as { id: string }).id);
+        .eq("id", (active as { id: string }).id)
+        .eq("campaign_id", campaignId);
       if (payErr) {
         console.error("updateCampaign payment", payErr.message);
         return { error: "Campaign saved but payment details could not be updated." };
@@ -145,8 +218,7 @@ export async function updateCampaign(formData: FormData): Promise<UpdateCampaign
         recipient_name: recipientDisplayName,
         payment_link: paymentLink,
         payment_instructions: instructions,
-        qr_storage_path:
-          qrPath && isOwnedCampaignMediaPath(user.id, campaignId, qrPath) ? qrPath : null,
+        qr_storage_path: qrPath,
         is_active: true,
       });
       if (payIns) {
@@ -155,34 +227,28 @@ export async function updateCampaign(formData: FormData): Promise<UpdateCampaign
       }
     }
 
-    // Attach newly uploaded media paths
-    let newPaths: Array<{ path: string; mediaType: "image" | "video"; sortOrder: number }> = [];
-    if (newMediaPathsRaw) {
-      try {
-        newPaths = JSON.parse(newMediaPathsRaw);
-      } catch {
-        newPaths = [];
-      }
-    }
-
+    const newPaths = parseNewMediaPaths(newMediaPathsRaw);
     const { data: existingMedia } = await supabase
       .from("campaign_media")
       .select("sort_order")
       .eq("campaign_id", campaignId)
       .order("sort_order", { ascending: false })
       .limit(1);
+
     let nextOrder =
       existingMedia && existingMedia.length
         ? Number((existingMedia[0] as { sort_order: number }).sort_order) + 1
         : 0;
 
     for (const m of newPaths) {
-      if (!isOwnedCampaignMediaPath(user.id, campaignId, m.path)) continue;
+      if (!isOwnedCampaignMediaPath(user.id, campaignId, m.path)) {
+        continue;
+      }
       const { error: mediaErr } = await supabase.from("campaign_media").insert({
         campaign_id: campaignId,
-        media_type: m.mediaType === "video" ? "video" : "image",
+        media_type: m.mediaType,
         storage_path: m.path,
-        sort_order: m.sortOrder ?? nextOrder,
+        sort_order: nextOrder,
       });
       if (mediaErr) {
         console.error("updateCampaign media", mediaErr.message);
@@ -192,7 +258,7 @@ export async function updateCampaign(formData: FormData): Promise<UpdateCampaign
       }
     }
 
-    const slug = (existing as { slug: string }).slug;
+    const slug = row.slug;
     revalidatePath("/account/campaigns");
     revalidatePath(`/account/campaigns/${campaignId}/edit`);
     revalidatePath(`/campaigns/${slug}`);
@@ -205,4 +271,3 @@ export async function updateCampaign(formData: FormData): Promise<UpdateCampaign
     return { error: "Could not save campaign changes." };
   }
 }
-

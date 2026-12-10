@@ -88,8 +88,7 @@ export function CampaignEditForm({
     setDirty(true);
   }
 
-  async function onSubmit(e: React.FormEvent, resubmit: boolean) {
-    e.preventDefault();
+  async function save(resubmit: boolean) {
     if (saving) return;
     setSaving(true);
     setError(null);
@@ -163,7 +162,10 @@ export function CampaignEditForm({
   return (
     <form
       className="space-y-6"
-      onSubmit={(e) => onSubmit(e, false)}
+      onSubmit={(e) => {
+        e.preventDefault();
+        void save(false);
+      }}
       onChange={() => setDirty(true)}
     >
       {error && (
@@ -306,7 +308,7 @@ export function CampaignEditForm({
             type="button"
             variant="outline"
             disabled={saving}
-            onClick={(e) => onSubmit(e as unknown as React.FormEvent, true)}
+            onClick={() => void save(true)}
           >
             {saving ? "Saving…" : "Save & submit for review"}
           </Button>
