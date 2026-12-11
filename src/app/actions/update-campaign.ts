@@ -344,7 +344,7 @@ export async function updateCampaign(formData: FormData): Promise<UpdateCampaign
         ? Number((existingMedia[0] as { sort_order: number }).sort_order) + 1
         : 0;
 
-    const linkedAfterLookup = await loadLinkedMediaPaths(supabase, campaignId);
+    let linkedAfterLookup = await loadLinkedMediaPaths(supabase, campaignId);
     let mediaFailures = 0;
     for (const m of newPaths) {
       if (linkedAfterLookup.ok && linkedAfterLookup.linked.has(m.path)) {
@@ -359,13 +359,21 @@ export async function updateCampaign(formData: FormData): Promise<UpdateCampaign
       if (mediaErr) {
         console.error("updateCampaign media", mediaErr.message);
         mediaFailures += 1;
-        // Fail closed: only delete when we successfully know the path is unlinked
-        if (linkedAfterLookup.ok && !linkedAfterLookup.linked.has(m.path)) {
-          await supabase.storage.from(BUCKET_CAMPAIGN_MEDIA).remove([m.path]);
-        } else if (!linkedAfterLookup.ok) {
+        // Fresh lookup after insert error: avoid deleting a path that actually committed
+        const freshLookup = await loadLinkedMediaPaths(supabase, campaignId);
+        if (!freshLookup.ok) {
           console.error("updateCampaign media cleanup skipped", {
-            reason: linkedAfterLookup.reason,
+            reason: freshLookup.reason,
           });
+        } else if (
+          !freshLookup.linked.has(m.path) &&
+          isOwnedCampaignMediaPath(user.id, campaignId, m.path)
+        ) {
+          await supabase.storage.from(BUCKET_CAMPAIGN_MEDIA).remove([m.path]);
+        }
+        // Keep in-memory snapshot in sync when lookup succeeds
+        if (freshLookup.ok) {
+          linkedAfterLookup = freshLookup;
         }
       } else {
         if (linkedAfterLookup.ok) {

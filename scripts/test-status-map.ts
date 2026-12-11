@@ -112,3 +112,53 @@ assert.deepEqual(
 
 console.log("Fail-closed linkage lookup cleanup tests passed.");
 
+/**
+ * Decision after insert error: use FRESH lookup only (never the pre-insert snapshot alone).
+ */
+function shouldDeleteAfterInsertError(opts: {
+  path: string;
+  freshLookup: { ok: true; linked: Set<string> } | { ok: false };
+  owned: boolean;
+}): boolean {
+  if (!opts.freshLookup.ok) return false;
+  if (!opts.owned) return false;
+  if (opts.freshLookup.linked.has(opts.path)) return false; // committed despite error report
+  return true;
+}
+
+// Stale snapshot said unlinked, but fresh lookup shows linked → do not delete
+assert.equal(
+  shouldDeleteAfterInsertError({
+    path: existingMedia,
+    freshLookup: { ok: true, linked: new Set([existingMedia]) },
+    owned: true,
+  }),
+  false,
+  "stale linkage snapshot must not drive deletion when fresh says linked"
+);
+
+// Fresh lookup success + unlinked + owned → delete allowed
+assert.equal(
+  shouldDeleteAfterInsertError({
+    path: freshUpload,
+    freshLookup: { ok: true, linked: new Set([existingMedia]) },
+    owned: true,
+  }),
+  true,
+  "fresh lookup success with unlinked path may delete"
+);
+
+// Fresh lookup failure → never delete
+assert.equal(
+  shouldDeleteAfterInsertError({
+    path: freshUpload,
+    freshLookup: { ok: false },
+    owned: true,
+  }),
+  false,
+  "fresh lookup failure → no deletion"
+);
+
+console.log("Fresh post-insert linkage cleanup tests passed.");
+
+
