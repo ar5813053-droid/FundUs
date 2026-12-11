@@ -41,30 +41,54 @@ type RpcResult = {
 };
 
 
+type LinkedMediaLookup =
+  | { ok: true; linked: Set<string> }
+  | { ok: false; reason: string };
+
 async function loadLinkedMediaPaths(
   supabase: Awaited<ReturnType<typeof createClient>>,
   campaignId: string
-): Promise<Set<string>> {
+): Promise<LinkedMediaLookup> {
   const linked = new Set<string>();
-  const { data: mediaRows } = await supabase
+
+  const { data: mediaRows, error: mediaErr } = await supabase
     .from("campaign_media")
     .select("storage_path")
     .eq("campaign_id", campaignId);
+  if (mediaErr) {
+    console.error("loadLinkedMediaPaths campaign_media", {
+      code: mediaErr.code,
+      message: mediaErr.message,
+    });
+    return { ok: false, reason: "campaign_media_lookup_failed" };
+  }
   for (const row of mediaRows ?? []) {
     const path = String((row as { storage_path?: string }).storage_path ?? "").trim();
     if (path) linked.add(path);
   }
-  const { data: payRows } = await supabase
+
+  const { data: payRows, error: payErr } = await supabase
     .from("campaign_payment_methods")
     .select("qr_storage_path")
     .eq("campaign_id", campaignId);
+  if (payErr) {
+    console.error("loadLinkedMediaPaths campaign_payment_methods", {
+      code: payErr.code,
+      message: payErr.message,
+    });
+    return { ok: false, reason: "campaign_payment_methods_lookup_failed" };
+  }
   for (const row of payRows ?? []) {
     const path = String((row as { qr_storage_path?: string | null }).qr_storage_path ?? "").trim();
     if (path) linked.add(path);
   }
-  return linked;
+
+  return { ok: true, linked };
 }
 
+/**
+ * Fail closed: if linkage lookup fails, do not delete any Storage objects.
+ */
 async function cleanupNewUploads(
   supabase: Awaited<ReturnType<typeof createClient>>,
   userId: string,
@@ -74,8 +98,13 @@ async function cleanupNewUploads(
   const owned = filterOwnedMediaPathsForCleanup(userId, campaignId, paths);
   if (!owned.length) return;
 
-  const linked = await loadLinkedMediaPaths(supabase, campaignId);
-  const toRemove = pathsEligibleForFailureCleanup(owned, linked);
+  const lookup = await loadLinkedMediaPaths(supabase, campaignId);
+  if (!lookup.ok) {
+    console.error("cleanupNewUploads aborted", { reason: lookup.reason });
+    return;
+  }
+
+  const toRemove = pathsEligibleForFailureCleanup(owned, lookup.linked);
   if (!toRemove.length) return;
 
   const { error } = await supabase.storage.from(BUCKET_CAMPAIGN_MEDIA).remove(toRemove);
@@ -315,11 +344,10 @@ export async function updateCampaign(formData: FormData): Promise<UpdateCampaign
         ? Number((existingMedia[0] as { sort_order: number }).sort_order) + 1
         : 0;
 
-    const linkedAfter = await loadLinkedMediaPaths(supabase, campaignId);
+    const linkedAfterLookup = await loadLinkedMediaPaths(supabase, campaignId);
     let mediaFailures = 0;
     for (const m of newPaths) {
-      // Ignore stale/malicious paths that already belong to this campaign
-      if (linkedAfter.has(m.path)) {
+      if (linkedAfterLookup.ok && linkedAfterLookup.linked.has(m.path)) {
         continue;
       }
       const { error: mediaErr } = await supabase.from("campaign_media").insert({
@@ -331,12 +359,18 @@ export async function updateCampaign(formData: FormData): Promise<UpdateCampaign
       if (mediaErr) {
         console.error("updateCampaign media", mediaErr.message);
         mediaFailures += 1;
-        // Only remove if still unlinked
-        if (!linkedAfter.has(m.path)) {
+        // Fail closed: only delete when we successfully know the path is unlinked
+        if (linkedAfterLookup.ok && !linkedAfterLookup.linked.has(m.path)) {
           await supabase.storage.from(BUCKET_CAMPAIGN_MEDIA).remove([m.path]);
+        } else if (!linkedAfterLookup.ok) {
+          console.error("updateCampaign media cleanup skipped", {
+            reason: linkedAfterLookup.reason,
+          });
         }
       } else {
-        linkedAfter.add(m.path);
+        if (linkedAfterLookup.ok) {
+          linkedAfterLookup.linked.add(m.path);
+        }
         nextOrder += 1;
       }
     }

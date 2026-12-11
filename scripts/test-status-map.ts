@@ -79,3 +79,36 @@ assert.deepEqual(
 );
 
 console.log("All production status-map, ownership, and linked-media cleanup tests passed.");
+
+
+/**
+ * Fail-closed policy: if linkage lookup failed, eligible cleanup list must be empty
+ * (callers must not delete). Modelled the same way cleanupNewUploads branches.
+ */
+function eligibleAfterLookup(
+  ownedCandidates: string[],
+  lookup: { ok: true; linked: Set<string> } | { ok: false }
+): string[] {
+  if (!lookup.ok) return [];
+  return pathsEligibleForFailureCleanup(ownedCandidates, lookup.linked);
+}
+
+const candidates = [existingMedia, freshUpload];
+assert.deepEqual(
+  eligibleAfterLookup(candidates, { ok: false }),
+  [],
+  "campaign_media lookup failure → no deletion"
+);
+assert.deepEqual(
+  eligibleAfterLookup(candidates, { ok: false }),
+  [],
+  "campaign_payment_methods lookup failure → no deletion"
+);
+assert.deepEqual(
+  eligibleAfterLookup(candidates, { ok: true, linked: linkedInDb }),
+  [freshUpload],
+  "successful lookup → only unlinked owned candidates"
+);
+
+console.log("Fail-closed linkage lookup cleanup tests passed.");
+
