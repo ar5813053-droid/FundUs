@@ -300,3 +300,209 @@ export function slugify(title: string): string {
       .slice(0, 60) || "campaign"
   );
 }
+
+export type MyCampaignListItem = {
+  id: string;
+  slug: string;
+  title: string;
+  summary: string;
+  goal_amount: number;
+  currency: string;
+  status: string;
+  created_at: string;
+  updated_at: string | null;
+  imageUrl: string | null;
+};
+
+export async function listMyCampaigns(userId: string): Promise<MyCampaignListItem[]> {
+  if (!hasSupabaseEnv()) return [];
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("campaigns")
+    .select(
+      `
+      id, slug, title, summary, goal_amount, currency, status, created_at, updated_at,
+      campaign_media ( id, media_type, storage_path, sort_order )
+    `
+    )
+    .eq("creator_id", userId)
+    .order("created_at", { ascending: false });
+
+  if (error) {
+    console.error("listMyCampaigns", error.message);
+    throw new Error("Unable to load your campaigns.");
+  }
+
+  return (data ?? []).map((row) => {
+    const r = row as {
+      id: string;
+      slug: string;
+      title: string;
+      summary: string;
+      goal_amount: number;
+      currency: string;
+      status: string;
+      created_at: string;
+      updated_at: string | null;
+      campaign_media?: Array<{
+        media_type: string;
+        storage_path: string;
+        sort_order: number;
+      }>;
+    };
+    const media = (r.campaign_media ?? [])
+      .slice()
+      .sort((a, b) => a.sort_order - b.sort_order);
+    const firstImage = media.find((m) => m.media_type === "image") ?? media[0];
+    return {
+      id: r.id,
+      slug: r.slug,
+      title: r.title,
+      summary: r.summary ?? "",
+      goal_amount: Number(r.goal_amount),
+      currency: r.currency,
+      status: r.status,
+      created_at: r.created_at,
+      updated_at: r.updated_at,
+      imageUrl: firstImage ? publicMediaUrl(firstImage.storage_path) : null,
+    };
+  });
+}
+
+export type OwnedCampaignEditModel = {
+  id: string;
+  slug: string;
+  title: string;
+  summary: string;
+  description: string;
+  category: string;
+  goal_amount: number;
+  currency: string;
+  country_code: string | null;
+  location: string | null;
+  beneficiary_name: string | null;
+  status: string;
+  updated_at: string | null;
+  payment: {
+    provider: string;
+    method_label: string;
+    recipient_name: string;
+    payment_link: string | null;
+    payment_instructions: string | null;
+    qr_storage_path: string | null;
+  } | null;
+  media: Array<{
+    id: string;
+    media_type: string;
+    storage_path: string;
+    sort_order: number;
+    url: string;
+  }>;
+};
+
+export async function getOwnedCampaignForEdit(
+  userId: string,
+  campaignId: string
+): Promise<OwnedCampaignEditModel | null> {
+  if (!hasSupabaseEnv()) return null;
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("campaigns")
+    .select(
+      `
+      id, slug, title, summary, description, category, goal_amount, currency,
+      country_code, location, beneficiary_name, status, updated_at, creator_id,
+      campaign_media ( id, media_type, storage_path, sort_order ),
+      campaign_payment_methods ( provider, method_label, recipient_name, payment_link, payment_instructions, qr_storage_path, is_active )
+    `
+    )
+    .eq("id", campaignId)
+    .eq("creator_id", userId)
+    .maybeSingle();
+
+  if (error) {
+    console.error("getOwnedCampaignForEdit", error.message);
+    return null;
+  }
+  if (!data) return null;
+
+  const r = data as {
+    id: string;
+    slug: string;
+    title: string;
+    summary: string;
+    description: string;
+    category: string;
+    goal_amount: number;
+    currency: string;
+    country_code: string | null;
+    location: string | null;
+    beneficiary_name: string | null;
+    status: string;
+    updated_at: string | null;
+    campaign_media?: Array<{
+      id: string;
+      media_type: string;
+      storage_path: string;
+      sort_order: number;
+    }>;
+    campaign_payment_methods?:
+      | Array<{
+          provider: string;
+          method_label: string;
+          recipient_name: string;
+          payment_link: string | null;
+          payment_instructions: string | null;
+          qr_storage_path: string | null;
+          is_active: boolean;
+        }>
+      | {
+          provider: string;
+          method_label: string;
+          recipient_name: string;
+          payment_link: string | null;
+          payment_instructions: string | null;
+          qr_storage_path: string | null;
+          is_active: boolean;
+        };
+  };
+
+  const pay = selectActivePaymentMethod(r.campaign_payment_methods);
+  const media = (r.campaign_media ?? [])
+    .slice()
+    .sort((a, b) => a.sort_order - b.sort_order)
+    .map((m) => ({
+      id: m.id,
+      media_type: m.media_type,
+      storage_path: m.storage_path,
+      sort_order: m.sort_order,
+      url: publicMediaUrl(m.storage_path),
+    }));
+
+  return {
+    id: r.id,
+    slug: r.slug,
+    title: r.title,
+    summary: r.summary ?? "",
+    description: r.description ?? "",
+    category: r.category,
+    goal_amount: Number(r.goal_amount),
+    currency: r.currency,
+    country_code: r.country_code,
+    location: r.location,
+    beneficiary_name: r.beneficiary_name,
+    status: r.status,
+    updated_at: r.updated_at,
+    payment: pay
+      ? {
+          provider: pay.provider,
+          method_label: pay.method_label,
+          recipient_name: pay.recipient_name,
+          payment_link: pay.payment_link ?? null,
+          payment_instructions: pay.payment_instructions ?? null,
+          qr_storage_path: pay.qr_storage_path ?? null,
+        }
+      : null,
+    media,
+  };
+}
