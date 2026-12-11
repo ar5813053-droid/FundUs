@@ -12,8 +12,9 @@
     "format:check": "prettier --check .",
     "test:env": "node scripts/test-env.mjs",
     "test:mapping": "node --import tsx scripts/test-mapping.ts",
-    "test": "npm run test:env && npm run test:mapping && npm run test:status",
-    "test:status": "node --import tsx scripts/test-status-map.ts"
+    "test": "npm run test:env && npm run test:mapping && npm run test:status && npm run test:rpc-contract",
+    "test:status": "node --import tsx scripts/test-status-map.ts",
+    "test:rpc-contract": "node scripts/test-rpc-contract.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.5.2",

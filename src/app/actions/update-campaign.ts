@@ -318,6 +318,15 @@ export async function updateCampaign(formData: FormData): Promise<UpdateCampaign
       if (/publish|administrator|creator_id|suspended|completed/i.test(rpcErr.message)) {
         return { error: "This change is not allowed for your account." };
       }
+      if (/campaign_update_conflict|moderator while you were editing/i.test(rpcErr.message)) {
+        return {
+          error:
+            "This campaign was updated by a moderator while you were editing. Refresh the page and try again.",
+        };
+      }
+      if (/payment_update_failed|payment_insert_failed/i.test(rpcErr.message)) {
+        return { error: "Could not save payment details. Campaign was not changed." };
+      }
       return { error: "Could not save campaign changes." };
     }
 

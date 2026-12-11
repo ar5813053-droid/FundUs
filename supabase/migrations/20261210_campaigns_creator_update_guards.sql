@@ -125,6 +125,7 @@ declare
   v_row public.campaigns%rowtype;
   v_pay_id uuid;
   v_allowed_next boolean := false;
+  v_rows integer := 0;
 begin
   if v_uid is null then
     return jsonb_build_object('ok', false, 'code', 'unauthenticated', 'message', 'Sign in required.');
@@ -242,6 +243,9 @@ begin
     end if;
   end if;
 
+  -- From this point, any failure MUST raise so the whole transaction rolls back.
+  -- Returning JSON after a successful write would leave partial payment updates committed.
+
   -- Payment method: update active row or insert
   select pm.id
   into v_pay_id
@@ -266,6 +270,14 @@ begin
       end
     where pm.id = v_pay_id
       and pm.campaign_id = p_campaign_id;
+
+    get diagnostics v_rows = row_count;
+    if v_rows <> 1 then
+      raise exception 'payment_update_failed'
+        using errcode = 'P0001',
+              detail = 'conflict',
+              hint = 'Could not update payment details.';
+    end if;
   else
     insert into public.campaign_payment_methods (
       campaign_id,
@@ -286,6 +298,14 @@ begin
       nullif(trim(coalesce(p_qr_storage_path, '')), ''),
       true
     );
+
+    get diagnostics v_rows = row_count;
+    if v_rows <> 1 then
+      raise exception 'payment_insert_failed'
+        using errcode = 'P0001',
+              detail = 'error',
+              hint = 'Could not save payment details.';
+    end if;
   end if;
 
   update public.campaigns as c
@@ -305,13 +325,13 @@ begin
     and c.creator_id = v_uid
     and c.status::text = p_expected_status;
 
-  if not found then
-    -- Should be rare after the lock; treat as conflict
-    return jsonb_build_object(
-      'ok', false,
-      'code', 'conflict',
-      'message', 'This campaign was updated by a moderator while you were editing. Refresh and try again.'
-    );
+  get diagnostics v_rows = row_count;
+  if v_rows <> 1 then
+    -- Rolls back payment write in the same transaction
+    raise exception 'campaign_update_conflict'
+      using errcode = 'P0001',
+            detail = 'conflict',
+            hint = 'This campaign was updated by a moderator while you were editing. Refresh and try again.';
   end if;
 
   return jsonb_build_object(
